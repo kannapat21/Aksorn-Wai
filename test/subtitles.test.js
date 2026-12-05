@@ -752,6 +752,9 @@ test('หน้าแก้ซับในเบราว์เซอร์จ�
     assert.equal(await page.getAttribute('.sub-styles .sub-style:first-child input', 'data-slug'), 'zoom-in');
     assert.equal(await page.$eval('input[data-slug="zoom-in"]', (x) => x.checked), true);
     assert.equal(await page.isVisible('.sub-styles .sub-style:first-child .sub-used'), true);
+    // การ์ดแบบซับเล่นแอนิเมชันเองเมื่อเห็นบนจอ (เหมือนการ์ดหน้าแรก)
+    await page.waitForSelector('.sub-styles .sub-style:first-child [data-hover-play].playing', { timeout: 5000 });
+    assert.match(await page.getAttribute('.sub-styles .sub-style:first-child video', 'src'), /zoom-in_vertical\.mp4$/);
 
     await page.goto(base + `/subtitles/${id}`);
     await page.waitForSelector('.sub-line .sub-line-lk');
