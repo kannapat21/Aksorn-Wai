@@ -1,0 +1,11 @@
+{
+ "model": "typhoon-ai/typhoon-asr-edge",
+ "license": "CC-BY-SA-4.0",
+ "files": {
+  "encoder.int8.onnx": "7c3b72699d38",
+  "decoder_joint.onnx": "6adfcedc6f16",
+  "tokens.json": "e947864a6bf9",
+  "mel_fb.json": "da0b9b04857e",
+  "preproc.json": "32556c4a6bd6"
+ }
+}

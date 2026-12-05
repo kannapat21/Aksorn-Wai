@@ -100,7 +100,7 @@ function subtitlesHome({ cfg, user, csrf, owned, jobs, limits, ready, now, picke
 </div>
 ${state}
 ${owned.length ? `
-<form class="sub-new" data-sub-new ${bm ? 'data-browser' : ''} ${picked ? 'data-picked' : ''} data-csrf="${esc(csrf)}" data-max-mb="${esc(S.maxMb)}" data-max-sec="${esc(S.maxSeconds)}" ${can ? '' : 'data-off'}>
+<form class="sub-new" data-sub-new ${bm ? 'data-browser' : ''} ${bm && S.browserAsr === 'edge' && S.edgeModel ? 'data-asr="edge"' : ''} ${picked ? 'data-picked' : ''} data-csrf="${esc(csrf)}" data-max-mb="${esc(S.maxMb)}" data-max-sec="${esc(S.maxSeconds)}" ${can ? '' : 'data-off'}>
   <label class="sub-drop big" data-drop>
     <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.m4v,.webm,.mkv" data-file ${can ? '' : 'disabled'}>
     <span class="sub-drop-icon">${ICON.film}</span>
@@ -155,7 +155,7 @@ function subtitleJob({ cfg, user, csrf, job, cues, owned, fonts, layoutInfo, pos
     return layout({
       title: 'กำลังฟังเสียง', shopName: cfg.shopName, user, csrf, noindex: true, page: 'page-subtitles',
       body: `${head}
-<div class="job sub-wait" data-sub-resume data-id="${esc(job.id)}" data-csrf="${esc(csrf)}">
+<div class="job sub-wait" data-sub-resume data-id="${esc(job.id)}" data-csrf="${esc(csrf)}" ${cfg.subtitles.browserAsr === 'edge' && cfg.subtitles.edgeModel ? 'data-asr="edge"' : ''}>
   <div class="sub-wave" aria-hidden="true">${'<i></i>'.repeat(9)}</div>
   <h2>${job.status === 'failed' ? esc(job.error || 'ฟังเสียงไม่สำเร็จ') : 'ฟังเสียงพูดต่อจากคลิปในเครื่องคุณ'}</h2>
   <div class="job-bar"><i data-bar style="width:0%"></i></div>

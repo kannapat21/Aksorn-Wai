@@ -1563,6 +1563,10 @@ function licensePage({ cfg, user, csrf }) {
     <p class="muted small">${esc(LICENSE.font)} กดชื่อฟอนต์เพื่ออ่านสัญญาฉบับเต็ม</p>
     <ul class="font-licenses">${(cfg.fonts || []).map((f) => `<li><a href="/fonts/thai/${esc(f.id)}/OFL.txt">${esc(f.label)}</a></li>`).join('')}</ul>
   </section>
+  ${cfg.subtitles && cfg.subtitles.edgeModel ? `<section class="box" id="asr">
+    <h2>ตัวถอดเสียงซับอัตโนมัติ</h2>
+    <p class="muted small">ใช้โมเดล <a href="https://huggingface.co/typhoon-ai/typhoon-asr-edge" rel="noopener">Typhoon ASR Edge</a> ของทีม Typhoon (SCB 10X) ที่ร้านแปลงให้รันในเบราว์เซอร์ · สัญญา <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener">CC BY-SA 4.0</a> · <a href="/asr/edge/LICENSE-MODEL.txt">รายละเอียด</a></p>
+  </section>` : ''}
   <p><a class="btn" href="/library">${ICON.library} เปิดคลังของฉัน</a></p>
 </div>`,
   });

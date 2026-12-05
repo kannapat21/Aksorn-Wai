@@ -217,18 +217,21 @@ function createSubtitles({ db, cfg, log, now, transcriber, renderer, toolsOk, re
       id, user_id: user.id, ...style, src_name: cleanName(name), src_ext: ext, src_bytes: Math.round(info.bytes) || 0,
       width: Math.round(info.width), height: Math.round(info.height), duration: Number(info.duration), t, expires_at: t + S.retentionHours * HOUR,
     });
-    log(`[subtitles] เริ่มคลิป ${id} (${fmtDur(info.duration)}, ${info.width}x${info.height}, ฟังเสียงผ่าน Groq)`);
+    log(`[subtitles] เริ่มคลิป ${id} (${fmtDur(info.duration)}, ${info.width}x${info.height}, ฟังเสียงในเบราว์เซอร์ลูกค้า (Edge) หรือ Groq)`);
     return { job: q.get.get(id) };
   }
 
   // รับคำที่ถอดได้ของท่อนที่ i (จากทั้งหมด n ท่อน) · มาไม่เรียงก็ได้ ส่งซ้ำก็ได้ (เบราว์เซอร์ลองใหม่เอง)
   // ครบทุกท่อนแล้ว = สร้างบรรทัดซับ → ให้ลูกค้าตรวจ
   // asr_json = { n, parts: { i: [คำ] } } (รูปแบบเก่าเป็นอาร์เรย์ ถือว่าเริ่มใหม่)
-  async function asrChunk(job, i, n, words) {
+  // engine: ใครถอดท่อนนี้ (edge = โมเดลของร้านในเบราว์เซอร์ลูกค้า · groq)
+  async function asrChunk(job, i, n, words, engine = 'groq') {
     let st = null;
     try { st = JSON.parse(job.asr_json || 'null'); } catch { st = null; }
     if (!st || Array.isArray(st) || st.n !== n || typeof st.parts !== 'object') st = { n, parts: {} };
     st.parts[i] = words.map((w) => ({ text: w.text, start: Math.round(w.start * 1000) / 1000, end: Math.round(w.end * 1000) / 1000 }));
+    st.eng = st.eng && typeof st.eng === 'object' ? st.eng : {};
+    st.eng[i] = engine;
     const got = Object.keys(st.parts).length;
     if (got < n) {
       q.asrSave.run(JSON.stringify(st), Math.round((got / n) * 95), 'กำลังฟังเสียงพูด', now(), job.id);
@@ -245,9 +248,11 @@ function createSubtitles({ db, cfg, log, now, transcriber, renderer, toolsOk, re
       const cues = await cuesFrom(require('./transcribe').dedupeWords(all), job);
       const fresh = q.get.get(job.id);
       if (!fresh || fresh.status !== 'transcribing') return { done: Boolean(fresh && fresh.cues_json) }; // ลูกค้าลบระหว่างทำ
-      q.review.run(JSON.stringify(cues), 'groq', now(), job.id);
+      const engs = [...new Set(Array.from({ length: n }, (_, k) => (st.eng && st.eng[k]) || 'groq'))].sort();
+      const edgeParts = Array.from({ length: n }, (_, k) => st.eng && st.eng[k] === 'edge').filter(Boolean).length;
+      q.review.run(JSON.stringify(cues), engs.join('+'), now(), job.id);
       db.prepare('UPDATE subtitle_jobs SET asr_json = NULL WHERE id = ?').run(job.id);
-      log(`[subtitles] ถอดเสียงเสร็จ ${job.id} (${n} ท่อน, ${cues.length} บรรทัด, แก้คำ ${cues.filter((c) => c.o).length} บรรทัด)`);
+      log(`[subtitles] ถอดเสียงเสร็จ ${job.id} (${n} ท่อน, Edge ${edgeParts}/${n}, ${cues.length} บรรทัด, แก้คำ ${cues.filter((c) => c.o).length} บรรทัด)`);
       return { done: true, cues };
     } finally {
       finishing.delete(job.id);
