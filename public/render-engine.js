@@ -3,7 +3,7 @@
  *
  *  วาดเฟรม : เอา DOM ชุดเดียวกับ render/template.html + public/motion.js มาวาดลงภาพผ่าน SVG foreignObject
  *            (ทดสอบแล้วได้พิกเซลตรงกับภาพที่ Chrome ของเครื่องร้านแคปทุกท่า)
- *  แอนิเมชัน: MP4 / WebM โปร่งใส ใช้ WebCodecs + Mediabunny (เร็ว ไม่ต้องโหลดอะไรเพิ่ม) · ProRes หรือเบราว์เซอร์ที่ไม่รองรับ ใช้ ffmpeg.wasm สำรอง
+ *  แอนิเมชัน: MP4 / WebM โปร่งใส ใช้ WebCodecs + Mediabunny · MOV ProRes 4444 ใช้ prores-wasm-encoder (~120 KB หลายเธรด) · เบราว์เซอร์ที่ไม่รองรับ ใช้ ffmpeg.wasm สำรอง
  *            ffmpeg.wasm เข้ารหัสด้วยคำสั่งเดียวกับเครื่องร้าน (H.264 / ProRes 4444 / WebM โปร่งใส)
  *            ตัวเข้ารหัส (~32 MB) โหลดจาก cdn.jsdelivr.net ครั้งแรกครั้งเดียว แล้วเก็บไว้ในเครื่อง
  *  ซับ     : Mediabunny + WebCodecs (ฮาร์ดแวร์ของเครื่องลูกค้า) อ่านคลิป → วางแถบซับทีละเฟรม → MP4 H.264 + เสียงเดิม
@@ -367,9 +367,89 @@ async function renderFast(spec, plan, onProgress, signal) {
   }
 }
 
+// ---------- ทางด่วน MOV ProRes 4444 โปร่งใส: prores-wasm-encoder (~120 KB หลายเธรด) + Mediabunny ทำไฟล์ MOV ----------
+// ProRes เข้ารหัสทีละเฟรมอิสระ → เข้ารหัสเฉพาะเฟรมที่ไม่ซ้ำ (ท่าเข้า + ลูป 1 รอบ + ท่าออก) แล้ววางแพ็กเก็ตเดิมซ้ำตามลำดับเวลา
+// ได้ไฟล์เหมือนเข้ารหัสครบทุกเฟรม แต่เร็วกว่ามาก และไม่ต้องโหลด ffmpeg.wasm 32 MB
+let proresP = null;
+const proresLib = () => (proresP = proresP || import('/vendor/movenc/pool.mjs'));
+
+async function renderProRes(spec, onProgress, signal) {
+  const t0 = performance.now();
+  const { w, h } = spec.size;
+  const FPS = spec.fps || 60;
+  const mm = TT.meta(spec.motion);
+  const seconds = Math.max(1.5, mm.intro + mm.outro + 0.2, Math.min(60, Number(spec.seconds) || 3));
+  const total = Math.round(seconds * FPS);
+  const inN = Math.round(mm.intro * FPS);
+  const outN = Math.round(mm.outro * FPS);
+  const loopN = mm.loop ? Math.max(1, Math.min(Math.round(mm.loop * FPS), total - inN - outN)) : 1;
+  const timing = TT.timingFor(spec.motion, seconds, FPS);
+  const eta = etaTracker();
+
+  onProgress(1, 'กำลังเตรียมตัวเข้ารหัส', { eta: null });
+  const [M, lib] = await Promise.all([mediabunny(), proresLib()]);
+  checkAbort(signal);
+  // เฟรมไม่ซ้ำตามลำดับ: in0..  hold0..  out0..
+  const unique = [];
+  for (let i = 0; i < inN; i++) unique.push(i / FPS);
+  for (let k = 0; k < loopN; k++) unique.push(timing.settle + (timing.holdOff || 0) + k / FPS);
+  for (let k = 0; k < outN; k++) unique.push(timing.fadeStart + k / FPS);
+  const idxOf = (i) => (i < inN ? i : i >= total - outN ? inN + loopN + (i - (total - outN)) : inN + TT.holdIndex(i - inN, total - inN - outN, loopN));
+
+  const packets = [];
+  const pool = await lib.createProResEncoderPool({ width: w, height: h, frameRate: FPS, profile: lib.ProResProfile.P4444, onFrameData: (chunk) => { packets.push(chunk); } });
+  const painter = await Painter.create(w, h, spec.font);
+  try {
+    await painter.ready(spec.text);
+    painter.setup({ text: spec.text, fill: spec.fill, stroke: spec.stroke, strokeRatio: spec.strokeRatio, shadow: spec.shadow, motion: spec.motion });
+    const ctx = painter.ctx;
+    // 1) วาด + เข้ารหัสเฉพาะเฟรมที่ไม่ซ้ำ (วาดเฟรมถัดไประหว่างที่ worker เข้ารหัสเฟรมก่อนหน้า)
+    const prep = (n) => { painter.setTime(unique[n], timing, spec.motion); return painter.image(); };
+    let next = prep(0);
+    for (let n = 0; n < unique.length; n++) {
+      checkAbort(signal);
+      const img = await next;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0);
+      const px = ctx.getImageData(0, 0, w, h).data; // RGBA ไม่คูณอัลฟาล่วงหน้า (straight) ตามที่ ProRes 4444 ต้องการ
+      next = n + 1 < unique.length ? prep(n + 1) : null;
+      await pool.addFrameRgba(px);
+      const frac = (n + 1) / unique.length;
+      if (n % 3 === 0 || n === unique.length - 1) onProgress(Math.round(3 + 87 * frac), `กำลังสร้างวิดีโอโปร่งใส เฟรม ${n + 1}/${unique.length}`, { eta: eta(frac) });
+    }
+    await pool.flush();
+    checkAbort(signal);
+    if (packets.length !== unique.length) throw new Error(`เข้ารหัส ProRes ไม่ครบ (${packets.length}/${unique.length})`);
+    // 2) เรียงแพ็กเก็ตเต็มความยาวลงไฟล์ MOV (แพ็กเก็ตซ้ำใช้ข้อมูลเดิม ไม่เข้ารหัสใหม่)
+    onProgress(92, 'กำลังบันทึกไฟล์', { eta: null });
+    const output = new M.Output({ format: new M.MovOutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+    const src = new M.EncodedVideoPacketSource('prores');
+    output.addVideoTrack(src, { frameRate: FPS });
+    await output.start();
+    const meta = { decoderConfig: { codec: 'ap4h', codedWidth: w, codedHeight: h, colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } } };
+    for (let i = 0; i < total; i++) {
+      await src.add(new M.EncodedPacket(packets[idxOf(i)], 'key', i / FPS, 1 / FPS), i === 0 ? meta : undefined);
+    }
+    src.close();
+    await output.finalize();
+    onProgress(100, 'เสร็จแล้ว', { eta: 0 });
+    return { blob: new Blob([output.target.buffer], { type: 'video/quicktime' }), ms: Math.round(performance.now() - t0), frames: total, engine: 'prores-wasm' };
+  } finally {
+    painter.dispose();
+    try { await pool.destroy(); } catch (e) { /* ข้าม */ }
+  }
+}
+
 // ทางเลือก: ใช้ทางด่วนเมื่อเบราว์เซอร์รองรับ ไม่งั้น (หรือทางด่วนพัง) ใช้ ffmpeg เหมือนเดิม
 export async function renderAnimation(spec, onProgress = () => {}, opts = {}) {
   const { signal } = opts;
+  if (spec.format === 'prores4444' && !opts.forceFFmpeg && typeof Worker !== 'undefined' && typeof WebAssembly === 'object') {
+    try { return await renderProRes(spec, onProgress, signal); } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      console.warn('[render] ProRes ทางด่วนใช้ไม่ได้ สลับไปใช้ ffmpeg', e);
+      onProgress(2, 'เบราว์เซอร์นี้เข้ารหัสแบบเร็วไม่ได้ กำลังใช้วิธีสำรอง', { eta: null });
+    }
+  }
   const plan = opts.forceFFmpeg ? null : await fastPlan(spec.format, spec.size.w, spec.size.h);
   if (plan) {
     try { return await renderFast(spec, plan, onProgress, signal); } catch (e) {

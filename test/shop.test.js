@@ -329,7 +329,7 @@ test('webhook ซ้ำ (event เดิม และ event ใหม่ขอ�
 
 // ---------- คลัง ----------
 
-test('คลัง: ทุกโปรแกรมได้ MP4 (ไม่มี MOV ProRes ที่เปิดดูบน Mac ไม่ได้) และจำโปรแกรมไว้', async () => {
+test('คลัง: ปุ่มไฟล์ตามโปรแกรมที่เลือก (CapCut = MP4 พื้นเขียว, Premiere = ProRes โปร่งใส) และจำโปรแกรมไว้', async () => {
   const c = await newUser('lib@example.com');
   const orderId = await buy(c);
 
@@ -338,13 +338,10 @@ test('คลัง: ทุกโปรแกรมได้ MP4 (ไม่มี
   assert.doesNotMatch(cap, /ProRes ·/);
   assert.match(cap, /ใช้ได้ตลอด/);
   const pr = await (await c.req(`/library/${orderId}?editor=premiere`)).text();
-  assert.match(pr, /MP4 พื้นเขียว · 1\d\d KB/);
-  assert.doesNotMatch(pr, /ProRes|\.mov/);
-  assert.match(pr, /วิธีใช้ใน Premiere Pro/);
+  assert.match(pr, /MOV โปร่งใส \(ProRes\) · \d+\.\d MB/);
   assert.equal(user('lib@example.com').editor, 'premiere');
-  for (const ed of ['davinci', 'finalcut', 'other']) assert.doesNotMatch(await (await c.req(`/library/${orderId}?editor=${ed}`)).text(), /ProRes|_prores|\.mov\b|\.webm\b/, ed);
   // ครั้งหน้าไม่ระบุโปรแกรม → ใช้ที่เลือกล่าสุด
-  assert.match(await (await c.req(`/library/${orderId}`)).text(), /วิธีใช้ใน Other|วิธีใช้ใน อื่นๆ|MP4 พื้นเขียว ·/);
+  assert.match(await (await c.req(`/library/${orderId}`)).text(), /MOV โปร่งใส \(ProRes\) ·/);
 });
 
 test('คลัง: กดดาวน์โหลด → ลิงก์ที่เซ็นแล้วอายุสั้น → ได้ไฟล์ตรงต้นฉบับ', async () => {
@@ -649,10 +646,10 @@ test('ปรับแต่ง: สั่งเรนเดอร์ → คิ�
   // ปุ่มดาวน์โหลดเดียว ไฟล์เดียว บอกชนิด แนว ความยาว + วิธีใช้อยู่บนหน้า
   assert.equal((done.match(/\/download"/g) || []).length, 1);
   assert.doesNotMatch(done, /\/get\/|\.zip/);
-  assert.match(done, /MP4 พื้นเขียว · แนวนอน 16:9 · 10 วินาที/);
+  assert.match(done, /MOV โปร่งใส \(ProRes\) · แนวนอน 16:9 · 10 วินาที/);
   assert.match(done, /วิธีใช้ใน Premiere Pro/);
   assert.match(done, /SIL Open Font License/);
-  assert.deepEqual(fs.readdirSync(ctx.customizer.outDir(jobId)), [`${jobId}.mp4`]);
+  assert.deepEqual(fs.readdirSync(ctx.customizer.outDir(jobId)), [`${jobId}.mov`]);
   assert.equal(rendered.at(-1).size, 'horizontal');
   assert.equal(rendered.at(-1).seconds, 10);
   assert.match(await (await c.req('/library')).text(), /เวอร์ชันของฉัน[\s\S]*โปรเด็ด วันนี้/);
@@ -663,12 +660,12 @@ test('ปรับแต่ง: สั่งเรนเดอร์ → คิ�
   const g2 = await c.req(`/library/custom/${jobId}/download`);
   assert.equal(g2.status, 303);
   const signed = g2.headers.get('location');
-  assert.match(signed, new RegExp(`^/c/${jobId}/f/${jobId}\\.mp4\\?e=`));
+  assert.match(signed, new RegExp(`^/c/${jobId}/f/${jobId}\\.mov\\?e=`));
   const dl = await fetch(base + signed);
   assert.equal(dl.status, 200);
-  assert.match(decodeURIComponent(dl.headers.get('content-disposition')), /โปรเด็ด วันนี้ - Premiere Pro - แนวนอน 10วิ\.mp4/);
-  assert.equal(dl.headers.get('content-length'), String(Buffer.byteLength('โปรเด็ด วันนี้|mp4_green|horizontal|10')));
-  assert.equal(await dl.text(), 'โปรเด็ด วันนี้|mp4_green|horizontal|10');
+  assert.match(decodeURIComponent(dl.headers.get('content-disposition')), /โปรเด็ด วันนี้ - Premiere Pro - แนวนอน 10วิ\.mov/);
+  assert.equal(dl.headers.get('content-length'), String(Buffer.byteLength('โปรเด็ด วันนี้|prores4444|horizontal|10')));
+  assert.equal(await dl.text(), 'โปรเด็ด วันนี้|prores4444|horizontal|10');
   // ลายเซ็นของไฟล์ปรับแต่งใช้กับ /d (ไฟล์สินค้า) ไม่ได้ และกลับกัน
   const u = new URL(base + signed);
   assert.equal((await fetch(`${base}/d/${jobId}/f/${fileOf('mp4_green')}${u.search}`)).status, 403);
@@ -894,7 +891,7 @@ test('ฟอนต์ของฉัน: อัปโหลด ใช้ใน�
     assert.equal(got.size, 'horizontal');
     assert.equal(got.seconds, 15);
     const files2 = await realRenderer({ ...job, editor: 'premiere', size: 'vertical', seconds: 3, filetype: 'alt' }, { outDir: out, onProgress: () => {}, font: job.fontInfo });
-    assert.equal(files2[0].codec, 'mp4_black', 'Premiere เลือกไฟล์ทางเลือก = MP4 พื้นดำ');
+    assert.equal(files2[0].codec, 'mp4_green', 'Premiere เลือกไฟล์ทางเลือก = MP4 พื้นเขียว');
   } finally { render.renderSingle = orig; }
 });
 
@@ -951,9 +948,9 @@ test('คลัง: แบบต้นฉบับโหลดเป็นไฟ
   const dl = await fetch(base + signed);
   assert.equal(dl.status, 200);
   assert.ok(Buffer.from(await dl.arrayBuffer()).equals(fs.readFileSync(path.join(cfg.storageDir, 'order-now', 'order-now_mp4_green_1920x1080.mp4'))));
-  // Premiere ก็ได้ MP4 พื้นเขียว · ทางเลือก = MP4 พื้นดำ (ไม่ส่ง MOV ProRes แล้ว)
-  assert.match((await c.req(`/library/${orderId}/download?editor=premiere&size=vertical`)).headers.get('location'), /mp4_green_1080x1920\.mp4/);
-  assert.match((await c.req(`/library/${orderId}/download?editor=premiere&size=vertical&filetype=alt`)).headers.get('location'), /mp4_black_1080x1920\.mp4/);
+  // Premiere แนวตั้ง = ProRes · ทางเลือก = MP4 พื้นเขียว
+  assert.match((await c.req(`/library/${orderId}/download?editor=premiere&size=vertical`)).headers.get('location'), /prores4444_1080x1920\.mov/);
+  assert.match((await c.req(`/library/${orderId}/download?editor=premiere&size=vertical&filetype=alt`)).headers.get('location'), /mp4_green_1080x1920\.mp4/);
   // คนอื่นโหลดไม่ได้
   const other = await newUser('pkg-other@example.com');
   assert.equal((await other.req(`/library/${orderId}/download?editor=capcut_mobile`)).status, 404);
@@ -1910,14 +1907,13 @@ test('หลังบ้าน: ปุ่มส่งเมลทดสอบ �
   assert.notEqual((await c.post('/admin/mail-test')).status, 200);
 });
 
-test('แบบที่ไม่มี ProRes สำเร็จรูป: คลังของ Premiere ให้ MP4 พื้นเขียวเป็นปุ่มหลัก ไม่ชวนไปสร้าง MOV', async () => {
+test('แบบที่ไม่มี ProRes สำเร็จรูป: คลังของ Premiere ให้ MP4 และพาไปสร้าง MOV โปร่งใสที่หน้าปรับแต่ง', async () => {
   const c = await newUser('noprores@example.com');
   const loc = (await c.post('/checkout', { product: 'type-on' })).headers.get('location');
   const id = loc.match(/\/library\/([^/?]+)/)[1];
   const page = await (await c.req(`/library/${id}?editor=premiere&size=vertical`)).text();
-  assert.doesNotMatch(page, /ต้องการ MOV|ProRes/);
-  assert.match(page, /MP4 พื้นเขียว ·/);
-  assert.match(page, /filetype=alt/, 'มีปุ่ม MP4 พื้นดำเป็นทางเลือก');
+  assert.match(page, new RegExp(`href="/library/${id}/customize">ต้องการ MOV โปร่งใส \\(ProRes\\)\\?`));
+  assert.match(page, /filetype=alt/, 'ยังมีปุ่ม MP4 พื้นเขียว');
   const capcut = await (await c.req(`/library/${id}?editor=capcut_mobile&size=vertical`)).text();
   assert.doesNotMatch(capcut, /ต้องการ MP4/);
 });
