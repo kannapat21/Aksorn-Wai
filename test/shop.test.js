@@ -1748,6 +1748,8 @@ test('ของฟรี: กดรับ → เข้าคลังทัน�
   assert.match(home, /<a href="\/subtitles" data-tab="subs"/);
   assert.match(home, /class="tool tool-main" href="\/subtitles"/);
   assert.match(home, /class="pack-banner" href="\/premium"[\s\S]*?แพ็กพรีเมียม ฿150/);
+  // กรอบตัวอย่างใหญ่หน้าแรกโชว์ คำเด้งทีละคำ
+  assert.match(home, /class="hero-visual" href="\/p\/word-pop"[\s\S]*?ตัวอย่าง · คำเด้งทีละคำ[\s\S]*?src="\/previews\/word-pop_horizontal\.mp4"/);
   // หน้าแรก: กรองฟรี/พรีเมียมได้ การ์ดมีราคาและปุ่มชัด
   assert.match(home, /data-cat-btn="free">ฟรี</);
   assert.match(home, /data-cat-btn="premium">พรีเมียม</);

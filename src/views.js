@@ -264,11 +264,14 @@ function packCta({ pack, user, csrf, big = false }) {
   </form>`;
 }
 
+// แอนิเมชันที่โชว์ในกรอบใหญ่หน้าแรก
+const HOME_LEAD = 'word-pop';
+
 function home({ cfg, user, csrf, products, owned = new Set(), pack }) {
   const cards = products.map((p, i) => card(p, i, owned)).join('');
   const freeCount = products.filter((p) => p.free).length;
   const premCount = products.length - freeCount;
-  const lead = products.find((p) => p.premium) || products[0];
+  const lead = products.find((p) => p.slug === HOME_LEAD) || products.find((p) => p.premium) || products[0];
   const phrases = ['ลากใส่คลิปได้ทันที', 'ใส่ซับอัตโนมัติในคลิก', 'ยืดความยาวได้ตามใจ', 'ซื้อครั้งเดียว ใช้ได้ตลอด'];
   const editorCount = Object.values(cfg.editorsConfig.editors).filter((e) => !/อื่น/.test(e.label)).length;
   return layout({
