@@ -81,7 +81,7 @@ function subtitlesHome({ cfg, user, csrf, owned, jobs, limits, ready, now, picke
       <label class="sub-style">
         <input type="radio" name="order" value="${esc(order.id)}" data-slug="${esc(p.slug)}" ${choice && choice.order.id === order.id ? 'checked' : ''} required>
         <span class="sub-style-card">
-          <img src="/previews/${esc(p.slug)}_vertical.jpg" alt="" width="540" height="960" loading="lazy">
+          <span class="sub-style-media" data-hover-play><img src="/previews/${esc(p.slug)}_vertical.jpg" alt="" width="540" height="960" loading="lazy"><video data-src="/previews/${esc(p.slug)}_vertical.mp4" muted loop playsinline preload="none"></video></span>
           <span class="sub-style-txt"><b>${esc(p.title)}</b></span>
           ${p.motion === 'kinetic' ? '<i class="sub-rec">แนะนำ</i>' : ''}
         </span>
