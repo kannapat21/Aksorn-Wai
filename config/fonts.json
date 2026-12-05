@@ -10,6 +10,7 @@
     { "id": "baijamjuree", "label": "Bai Jamjuree", "file": "BaiJamjuree-Bold.ttf", "weight": 700, "mood": "หัวตัด โมเดิร์น" },
     { "id": "athiti", "label": "Athiti", "file": "Athiti-Bold.ttf", "weight": 700, "mood": "ผอมสูง สง่า" },
     { "id": "pridi", "label": "Pridi", "file": "Pridi-Bold.ttf", "weight": 700, "mood": "มีเชิง หรูหรา" },
+    { "id": "trirong", "label": "Trirong", "file": "Trirong-SemiBold.ttf", "weight": 600, "mood": "มีหัว สง่า แบบหนังสือ/ไตเติลหนัง" },
     { "id": "mali", "label": "Mali", "file": "Mali-Bold.ttf", "weight": 700, "mood": "ลายมือ น่ารัก" },
     { "id": "itim", "label": "Itim", "file": "Itim-Regular.ttf", "weight": 400, "mood": "ลายมือ สนุก" },
     { "id": "sriracha", "label": "Sriracha", "file": "Sriracha-Regular.ttf", "weight": 400, "mood": "ลายมือ พู่กัน" }

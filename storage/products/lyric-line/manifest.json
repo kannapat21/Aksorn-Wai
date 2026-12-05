@@ -1,0 +1,165 @@
+{
+  "slug": "lyric-line",
+  "text": "ยังคิดถึงเธอทุกวัน",
+  "fill": "#FFFFFF",
+  "stroke": "#111111",
+  "font": "trirong",
+  "outline": "none",
+  "shadow": true,
+  "motion": "lyric",
+  "fps": 60,
+  "duration": 3,
+  "timing": {
+    "popUp": 0.3,
+    "settle": 1,
+    "fadeStart": 2.5,
+    "fadeEnd": 2.9833333333333334,
+    "loop": 0
+  },
+  "parts": {
+    "introSeconds": 1,
+    "outroSeconds": 0.5,
+    "holdFrame": 60
+  },
+  "renderedAt": "2026-12-05T08:39:26.359Z",
+  "formats": {
+    "mp4_green": {
+      "ext": "mp4",
+      "label": "MP4 พื้นเขียว (Chroma Key)"
+    },
+    "mp4_black": {
+      "ext": "mp4",
+      "label": "MP4 พื้นดำ (Screen/Add)"
+    },
+    "prores4444": {
+      "ext": "mov",
+      "label": "MOV ProRes 4444 โปร่งใส"
+    },
+    "webm_alpha": {
+      "ext": "webm",
+      "label": "WebM VP9 โปร่งใส"
+    },
+    "parts_green": {
+      "ext": "mp4",
+      "label": "ส่วนเข้า/ออก MP4 พื้นเขียว"
+    },
+    "parts_prores": {
+      "ext": "mov",
+      "label": "ส่วนเข้า/ออก MOV ProRes 4444 โปร่งใส"
+    },
+    "still_png": {
+      "ext": "png",
+      "label": "ภาพนิ่ง PNG โปร่งใส (ยืดได้)"
+    }
+  },
+  "files": [
+    {
+      "format": "mp4_green",
+      "part": "full",
+      "size": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "file": "lyric-line_mp4_green_1080x1920.mp4",
+      "bytes": 93028
+    },
+    {
+      "format": "mp4_black",
+      "part": "full",
+      "size": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "file": "lyric-line_mp4_black_1080x1920.mp4",
+      "bytes": 63187
+    },
+    {
+      "format": "webm_alpha",
+      "part": "full",
+      "size": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "file": "lyric-line_webm_alpha_1080x1920.webm",
+      "bytes": 167238
+    },
+    {
+      "format": "parts_green",
+      "part": "intro",
+      "size": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "file": "lyric-line_parts_green_intro_1080x1920.mp4",
+      "bytes": 61501
+    },
+    {
+      "format": "parts_green",
+      "part": "outro",
+      "size": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "file": "lyric-line_parts_green_outro_1080x1920.mp4",
+      "bytes": 42145
+    },
+    {
+      "format": "still_png",
+      "part": "hold",
+      "size": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "file": "lyric-line_still_1080x1920.png",
+      "bytes": 117690
+    },
+    {
+      "format": "mp4_green",
+      "part": "full",
+      "size": "horizontal",
+      "width": 1920,
+      "height": 1080,
+      "file": "lyric-line_mp4_green_1920x1080.mp4",
+      "bytes": 135510
+    },
+    {
+      "format": "mp4_black",
+      "part": "full",
+      "size": "horizontal",
+      "width": 1920,
+      "height": 1080,
+      "file": "lyric-line_mp4_black_1920x1080.mp4",
+      "bytes": 86909
+    },
+    {
+      "format": "webm_alpha",
+      "part": "full",
+      "size": "horizontal",
+      "width": 1920,
+      "height": 1080,
+      "file": "lyric-line_webm_alpha_1920x1080.webm",
+      "bytes": 236912
+    },
+    {
+      "format": "parts_green",
+      "part": "intro",
+      "size": "horizontal",
+      "width": 1920,
+      "height": 1080,
+      "file": "lyric-line_parts_green_intro_1920x1080.mp4",
+      "bytes": 91525
+    },
+    {
+      "format": "parts_green",
+      "part": "outro",
+      "size": "horizontal",
+      "width": 1920,
+      "height": 1080,
+      "file": "lyric-line_parts_green_outro_1920x1080.mp4",
+      "bytes": 62299
+    },
+    {
+      "format": "still_png",
+      "part": "hold",
+      "size": "horizontal",
+      "width": 1920,
+      "height": 1080,
+      "file": "lyric-line_still_1920x1080.png",
+      "bytes": 154288
+    }
+  ]
+}

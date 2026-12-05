@@ -1271,10 +1271,13 @@ function createApp(cfg, opts = {}) {
 
   // ค่าเริ่มต้นของฟอร์มปรับแต่ง: สไตล์ที่เลือก → เวอร์ชันเดิม → ค่าที่ใช้ล่าสุด → ค่าของสินค้า
   function customizeDefaults(req, p, editorId) {
+    // แบบที่ออกแบบมากับฟอนต์เฉพาะ (เช่นชุดทางการใช้ Trirong) เริ่มด้วยฟอนต์นั้น แม้ลูกค้าเคยใช้ฟอนต์อื่นล่าสุด
+    const productFont = p.manifest.font && cfg.fonts.some((f) => f.id === p.manifest.font) ? p.manifest.font : null;
     const base = {
-      text: p.manifest.text, font: cfg.fonts[0] ? cfg.fonts[0].id : 'kanit',
+      text: p.manifest.text, font: productFont || (cfg.fonts[0] ? cfg.fonts[0].id : 'kanit'),
       fill: String(p.manifest.fill || '#ffd400').toLowerCase(), stroke: String(p.manifest.stroke || '#111111').toLowerCase(),
-      outline: 'medium', shadow: false, editor: editorId, size: 'vertical', seconds: 5, filetype: 'main',
+      outline: ['none', 'thin', 'medium', 'thick'].includes(p.manifest.outline) ? p.manifest.outline : 'medium', shadow: Boolean(p.manifest.shadow),
+      editor: editorId, size: 'vertical', seconds: 5, filetype: 'main',
     };
     const pick = (src) => ({
       text: src.text, font: src.font, fill: src.fill, stroke: src.stroke, outline: src.outline, shadow: Boolean(src.shadow),
@@ -1291,7 +1294,7 @@ function createApp(cfg, opts = {}) {
     // "ทำอีกแบบจากเวอร์ชันนี้": เริ่มจากค่าของเวอร์ชันเดิม (ของตัวเองเท่านั้น)
     const from = req.query.from ? customizer.get(String(req.query.from)) : null;
     if (from && from.user_id === req.user.id) return { value: withFont({ ...base, ...pick(from), editor: from.editor in editors ? from.editor : editorId }), preset: null };
-    return { value: withFont(last ? { ...base, ...last, editor: editorId } : base), preset: null };
+    return { value: withFont(last ? { ...base, ...last, ...(productFont ? { font: productFont } : {}), editor: editorId } : base), preset: null };
   }
 
   function customizePage(req, res, it, extra = {}, status = 200) {
