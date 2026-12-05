@@ -166,14 +166,15 @@ test('ปรับแต่งในเบราว์เซอร์: ร้า
   assert.equal(ctx.customizer.get(id).status, 'queued');
 
   const spec = await (await c.req(`/library/custom/${id}/spec`)).json();
-  assert.equal(spec.format, 'prores4444');
-  assert.equal(spec.ext, 'mov');
+  assert.equal(spec.format, 'mp4_green');
+  assert.equal(spec.ext, 'mp4');
+  assert.equal(spec.mime, 'video/mp4');
   assert.deepEqual(spec.size, { w: 1920, h: 1080 });
   assert.equal(spec.seconds, 5);
   assert.equal(spec.strokeRatio, 0.08);
   assert.equal(spec.font.url, '/fonts/thai/kanit/Kanit-Bold.ttf');
   assert.equal(spec.motion, 'pop');
-  assert.match(spec.fileName, /ลดราคา 50% - Premiere Pro - แนวนอน 5วิ\.mov/);
+  assert.match(spec.fileName, /ลดราคา 50% - Premiere Pro - แนวนอน 5วิ\.mp4/);
   assert.equal(ctx.customizer.get(id).status, 'rendering');
 
   // คนอื่นขอสูตร/แจ้งเสร็จไม่ได้

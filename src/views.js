@@ -416,7 +416,7 @@ function product({ cfg, user, csrf, p, owned, pack = null }) {
         <div><dt>คลิปเต็ม</dt><dd>${esc(p.manifest.duration)} วินาที · ${esc(p.manifest.fps)} fps</dd></div>
         <div><dt>ปรับแต่งเอง</dt><dd>ความยาว 3–30 วินาที</dd></div>
         <div><dt>ขนาด</dt><dd>1080×1920 และ 1920×1080</dd></div>
-        <div><dt>ฟอร์แมต</dt><dd>MP4 พื้นเขียว/ดำ, ProRes 4444, WebM, PNG</dd></div>
+        <div><dt>ฟอร์แมต</dt><dd>MP4 พื้นเขียว/ดำ, PNG</dd></div>
       </dl>
       <ul class="chips mini">${tags.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
     </section>
@@ -1070,7 +1070,7 @@ ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
     </fieldset>
     <fieldset class="cz-field">
       <legend>เงา</legend>
-      <label class="toggle"><input type="checkbox" name="shadow" value="1" ${v.shadow ? 'checked' : ''} data-cz-shadow><span class="toggle-ui"></span><span>เงานุ่มใต้ตัวอักษร <small class="muted">(สวยที่สุดกับไฟล์โปร่งใส ProRes/PNG)</small></span></label>
+      <label class="toggle"><input type="checkbox" name="shadow" value="1" ${v.shadow ? 'checked' : ''} data-cz-shadow><span class="toggle-ui"></span><span>เงานุ่มใต้ตัวอักษร</span></label>
     </fieldset>
     </div>
     <div class="cz-step" data-step="4" data-title="แนวและความยาว">
@@ -1089,7 +1089,7 @@ ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
       <legend>ตัดต่อด้วยโปรแกรมอะไร</legend>
       <div class="ed-grid">${edOpts}</div>
       <div class="type-grid">${typeOpts}</div>
-      <p class="muted small" data-type-note>ได้ไฟล์วิดีโอไฟล์เดียว ลากใส่โปรแกรมได้ทันที · ไฟล์โปร่งใส (ProRes) คมที่สุดแต่ใหญ่กว่า ไฟล์พื้นเขียวเล็กและโหลดเร็ว</p>
+      <p class="muted small" data-type-note>ได้ไฟล์ MP4 ไฟล์เดียว เปิดดูได้ทุกเครื่อง ลากใส่โปรแกรมได้ทันที</p>
     </fieldset>
     ${tools.ok ? '' : `<div class="note warn">${ICON.shield}<span><b>ระบบสร้างไฟล์ยังไม่พร้อม</b> ลองดูตัวอย่างและเลือกค่าไว้ได้ แต่ยังกดสร้างไฟล์ไม่ได้จนกว่าร้านจะเปิดระบบเรนเดอร์</span></div>`}
     ${full ? `<div class="note warn">${ICON.shield}<span><b>พื้นที่เก็บเวอร์ชันเต็มแล้ว</b> ลบเวอร์ชันเก่าที่ไม่ใช้ใน <a href="/library">คลัง</a> แล้วสร้างใหม่ได้ทันที</span></div>` : ''}
