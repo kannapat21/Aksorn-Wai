@@ -896,7 +896,7 @@ ${howToBlock(cfg, ed, ed.single)}
   <h2>สิทธิ์การใช้งาน</h2>
   <ul class="ticks">${LICENSE.points.map((t) => `<li>${ICON.check}<span>${esc(t)}</span></li>`).join('')}</ul>
   <ul class="ticks no">${LICENSE.not.map((t) => `<li>${ICON.x}<span>${esc(t)}</span></li>`).join('')}</ul>
-  <p class="small"><a href="/license/kanit-ofl.txt">สัญญาอนุญาตฟอนต์ Kanit (OFL)</a></p>
+  <p class="small">${(() => { const ff = p.manifest && p.manifest.font && (cfg.fonts || []).find((x) => x.id === p.manifest.font); return ff ? `<a href="/fonts/thai/${esc(ff.id)}/OFL.txt">สัญญาอนุญาตฟอนต์ ${esc(ff.label)} (OFL)</a>` : '<a href="/license/kanit-ofl.txt">สัญญาอนุญาตฟอนต์ Kanit (OFL)</a>'; })()}</p>
 </section>`,
   });
 }

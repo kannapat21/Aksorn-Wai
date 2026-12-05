@@ -330,6 +330,22 @@ async function main() {
   const stroke = args.stroke || '#111111';
   const motion = args.motion || 'pop';
   if (!TT.MOTIONS.includes(motion)) { console.error(`--motion ต้องเป็น ${TT.MOTIONS.join(' / ')}`); process.exit(1); }
+  // --font <id จาก config/fonts.json> · --outline none|thin|medium|thick · --shadow : หน้าตาเริ่มต้นของสินค้า (ลูกค้าเปลี่ยนเองได้ตอนปรับแต่ง)
+  const OUTLINE_RATIO = { none: 0, thin: 0.035, medium: 0.05, thick: 0.08 };
+  const outline = args.outline || 'medium';
+  if (!(outline in OUTLINE_RATIO)) { console.error('--outline ต้องเป็น none / thin / medium / thick'); process.exit(1); }
+  const shadow = Boolean(args.shadow);
+  let fontId = 'kanit';
+  let font = DEFAULT_FONT;
+  let fontLicense = path.join(ROOT, 'fonts', 'OFL.txt');
+  let fontLabel = 'Kanit';
+  if (args.font && args.font !== 'kanit') {
+    const f = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'fonts.json'), 'utf8')).fonts.find((x) => x.id === args.font);
+    if (!f) { console.error(`ไม่พบฟอนต์ ${args.font} ใน config/fonts.json`); process.exit(1); }
+    fontId = f.id; fontLabel = f.label.replace(/\s+/g, '');
+    font = { file: path.join(ROOT, 'public', 'fonts', 'thai', f.id, f.file), weight: f.weight };
+    fontLicense = path.join(ROOT, 'public', 'fonts', 'thai', f.id, 'OFL.txt');
+  }
   const outDir = path.resolve(args['out-dir'] || path.join(ROOT, 'storage', 'products', slug));
   // --no-prores: ไม่ทำไฟล์ ProRes สำเร็จรูป (ไฟล์ละ 10–60 MB ทำให้ repo บวม) ลูกค้าที่ใช้ Premiere/DaVinci/Final Cut
   // กด "ปรับแต่ง" แล้วได้ MOV ProRes โปร่งใสตามความยาวที่เลือกแทน
@@ -346,7 +362,7 @@ async function main() {
       const framesDir = path.join(work, s.id);
       fs.mkdirSync(framesDir);
       const t0 = Date.now();
-      const r = await renderFrames(browser, { text, fill, stroke, motion, w: s.w, h: s.h, dir: framesDir });
+      const r = await renderFrames(browser, { text, fill, stroke, strokeRatio: OUTLINE_RATIO[outline], shadow, font, motion, w: s.w, h: s.h, dir: framesDir });
       console.log(`[${s.id}] เรนเดอร์ ${r.frames} เฟรม (ฟอนต์ ${r.fontSize}px) ใน ${((Date.now() - t0) / 1000).toFixed(1)}s`);
       allFiles.push(...encodeAll({ framesDir, w: s.w, h: s.h, outDir, base: slug, sizeId: s.id, motion, want }));
       console.log(`[${s.id}] เข้ารหัสครบ 4 ฟอร์แมต + ชุด 3 ส่วน`);
@@ -368,10 +384,10 @@ async function main() {
   }
 
   // สัญญาอนุญาตฟอนต์ต้องติดไปกับไฟล์ที่ส่งให้ลูกค้า
-  fs.copyFileSync(path.join(ROOT, 'fonts', 'OFL.txt'), path.join(outDir, 'Kanit-OFL.txt'));
+  fs.copyFileSync(fontLicense, path.join(outDir, `${fontLabel}-OFL.txt`));
 
   const manifest = {
-    slug, text, fill, stroke, motion, fps: FPS, duration: DURATION, timing: timingOf(motion),
+    slug, text, fill, stroke, ...(fontId !== 'kanit' ? { font: fontId } : {}), ...(outline !== 'medium' ? { outline } : {}), ...(shadow ? { shadow } : {}), motion, fps: FPS, duration: DURATION, timing: timingOf(motion),
     parts: { introSeconds: partsOf(motion).introFrames / FPS, outroSeconds: (FPS * DURATION - partsOf(motion).outroStart) / FPS, holdFrame: partsOf(motion).holdFrame },
     renderedAt: new Date().toISOString(),
     formats: FORMATS,
