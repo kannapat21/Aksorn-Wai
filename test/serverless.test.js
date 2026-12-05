@@ -385,3 +385,63 @@ test('ฟอนต์ลูกค้าเก็บบน Supabase (ดิสก
   await new Promise((ok) => setTimeout(ok, 50));
   assert.equal(stored.has(key), false);
 });
+
+test('ซับในเบราว์เซอร์ + โมเดลของร้าน (Edge): ส่งแค่คำ ไม่ส่งเสียง · ปนกับท่อนที่ Groq ถอดได้ · ตรวจข้อมูลคำ', async () => {
+  const c = await newUser();
+  const order = await claim(c, 'follow-now');
+  assert.match(await (await c.req('/subtitles')).text(), /data-sub-new data-browser data-asr="edge"/);
+  const r = await c.json('/subtitles/new', { order, name: 'เกม.mp4', bytes: 5e6, width: 1080, height: 1920, duration: 40, audio: true });
+  const { id } = await r.json();
+  const bad = async (body) => assert.equal((await c.json(`/subtitles/${id}/words`, body)).status, 400);
+  await bad({ i: 0, n: 2, words: 'x' });
+  await bad({ i: 2, n: 2, words: [] });
+  await bad({ i: 0, n: 2, words: [{ text: 'ก', start: 5, end: 1 }] });
+  await bad({ i: 0, n: 2, words: [{ text: 'ก', start: 0, end: 999 }] });
+  const callsBefore = groqCalls.length;
+  const w1 = await c.json(`/subtitles/${id}/words`, { i: 0, n: 2, words: [{ text: 'สวัสดี', start: 0.5, end: 1 }, { text: 'ครับ', start: 1, end: 1.4 }, { text: ' วันนี้<b>', start: 2, end: 2.5 }, { text: 'เล่นเกม', start: 2.5, end: 3 }] });
+  assert.equal(w1.status, 200);
+  assert.equal((await w1.json()).done, false);
+  assert.equal(groqCalls.length, callsBefore, 'ท่อนที่ถอดในเครื่องไม่เรียก Groq');
+  // ท่อนที่ 2 ผลในเครื่องน่าสงสัย → เบราว์เซอร์ส่งเสียงให้ Groq ตามเดิม
+  const a2 = await c.raw(`/subtitles/${id}/audio?i=1&n=2&start=20`, wav(2));
+  assert.equal((await a2.json()).done, true);
+  const job = ctx.subtitles.get(id);
+  assert.equal(job.status, 'review');
+  assert.equal(job.engine, 'edge+groq');
+  const text = JSON.parse(job.cues_json).map((x) => x.text).join(' ');
+  assert.match(text, /สวัสดีครับ วันนี้ ?เล่นเกม/);
+  assert.doesNotMatch(text, /</);
+  assert.equal((await (await newUser()).json(`/subtitles/${id}/words`, { i: 0, n: 1, words: [] })).status, 404);
+});
+
+test('โมเดลถอดเสียงของร้าน (Edge): mel และผลถอดตรงกับต้นแบบ Python · ตัดคำไทยพร้อมเวลา', async () => {
+  const ort = await import('onnxruntime-web/wasm');
+  ort.env.wasm.numThreads = 1;
+  const edge = await import('../public/asr-edge.mjs');
+  const dir = path.join(__dirname, '..', 'public', 'asr', 'edge');
+  const read = (n) => { const b = fs.readFileSync(path.join(dir, n)); return n.endsWith('.json') ? b.toString('utf8') : new Uint8Array(b); };
+  const asr = await edge.createEdgeAsr({ ort, read });
+  const exp = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'edge', 'ref', 'expected.json'), 'utf8'));
+  const fb = JSON.parse(read('mel_fb.json')).fb;
+  for (const ref of exp.refs) {
+    const buf = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'edge', 'ref', ref.wav));
+    const at = buf.indexOf('data') + 8; // หัว WAV อาจยาวกว่า 44 ไบต์ (มี LIST)
+    const pcm = new Int16Array(buf.buffer.slice(buf.byteOffset + at, buf.byteOffset + at + buf.readUInt32LE(at - 4)));
+    assert.equal(pcm.length, ref.num_samples);
+    const f = edge.melFeatures(Float32Array.from(pcm, (v) => v / 32768), asr.pre, fb);
+    assert.deepEqual([80, f.T], ref.features_shape);
+    for (let m = 0; m < 5; m++) for (let t = 0; t < 5; t++) assert.ok(Math.abs(f.data[m * f.T + t] - ref.features_first5x5[m][t]) < 1e-3, `mel ${m},${t}`);
+    const out = await asr.transcribe(pcm, { offset: 10 });
+    assert.deepEqual(out.ids, ref.onnx_int8.ids, ref.wav);
+    assert.equal(out.text.replace(/\s/g, ''), ref.onnx_int8.text.replace(/\s/g, ''));
+    assert.ok(out.words.every((w, k) => w.start >= 10 && w.end > w.start && (!k || w.start >= out.words[k - 1].start)));
+  }
+  // ชิ้นคำที่ตัดกลางคำ → ต่อแล้วตัดคำใหม่ · ▁ = เว้นวรรค
+  const w = edge.piecesToWords([{ id: 0, frame: 0, dur: 2 }, { id: 1, frame: 2, dur: 2 }, { id: 2, frame: 5, dur: 1 }], ['▁สวัสดีค', 'รับ', '▁วันนี้'], 0.08);
+  assert.equal(w.map((x) => x.text).join(''), 'สวัสดีครับ วันนี้');
+  assert.deepEqual(w.slice(0, 2).map((x) => [x.text, x.start, x.end]), [['สวัสดี', 0, 0.16], ['ครับ', 0, 0.32]]);
+  assert.ok(w[2].text.startsWith(' ') && w[2].start === 0.4);
+  assert.ok(edge.looksWrong([{ text: 'ไปไปไปไปไปไป' }], 5));
+  assert.ok(edge.looksWrong([], 6));
+  assert.ok(!edge.looksWrong([{ text: 'สวัสดีครับวันนี้' }], 3));
+});

@@ -1564,6 +1564,39 @@ function createApp(cfg, opts = {}) {
     }
   });
 
+  // ท่อนที่เบราว์เซอร์ลูกค้าถอดเองด้วยโมเดลของร้าน (Typhoon ASR Edge) → ส่งมาแค่คำพร้อมเวลา ไม่มีเสียง
+  app.post('/subtitles/:id/words', limit.subSave, express.json({ limit: '256kb' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!req.user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
+    if (!jsonCsrf(req, res)) return;
+    if (cfg.subtitles.browserAsr !== 'edge') return res.status(409).json({ error: 'ร้านปิดการถอดเสียงในเครื่องอยู่' });
+    const job = ownSub(req);
+    if (!job || !job.browser) return res.status(404).json({ error: 'ไม่พบคลิปนี้' });
+    const b = req.body || {};
+    const i = Number(b.i), n = Number(b.n);
+    if (!(Number.isInteger(i) && Number.isInteger(n) && n >= 1 && n <= 150 && i >= 0 && i < n) || !Array.isArray(b.words) || b.words.length > 3000) return res.status(400).json({ error: 'ข้อมูลคำไม่ถูกต้อง' });
+    const max = (job.duration || 0) + 2;
+    const words = [];
+    for (const w of b.words) {
+      const text = typeof (w && w.text) === 'string' ? w.text.normalize('NFC').replace(/[\p{Cc}\p{Cf}<>`\\]/gu, '').slice(0, 80) : '';
+      const s = Number(w && w.start), e = Number(w && w.end);
+      if (!text.trim() || !Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e < s || e > max) return res.status(400).json({ error: 'ข้อมูลคำไม่ถูกต้อง' });
+      words.push({ text, start: s, end: e });
+    }
+    if (job.cues_json && job.status !== 'transcribing') return res.json({ ok: true, done: true, url: `/subtitles/${job.id}` });
+    if (job.status !== 'transcribing' && !subtitles.resumeAsr(job)) return res.status(409).json({ error: 'คลิปนี้ฟังเสียงเสร็จแล้ว' });
+    try {
+      let fresh = subtitles.get(job.id);
+      if (fresh && fresh.status === 'failed' && !fresh.cues_json && subtitles.resumeAsr(fresh)) fresh = subtitles.get(job.id);
+      if (!fresh || fresh.status !== 'transcribing') return res.json({ ok: true, done: Boolean(fresh && fresh.cues_json), url: `/subtitles/${job.id}` });
+      const out = await subtitles.asrChunk(fresh, i, n, words, 'edge');
+      res.json({ ok: true, done: out.done, url: `/subtitles/${job.id}` });
+    } catch (e) {
+      log(`[subtitles] เก็บคำจากเครื่องลูกค้าไม่สำเร็จ ${job.id}: ${String(e.message).split('\n')[0]}`);
+      res.status(500).json({ error: 'บันทึกคำไม่สำเร็จ ลองใหม่อีกครั้ง', retry: true });
+    }
+  });
+
   // เบราว์เซอร์สร้างคลิปพร้อมซับเสร็จ (ไฟล์อยู่ในเครื่องลูกค้า ร้านเก็บแค่ขนาดไฟล์)
   app.post('/subtitles/:id/rendered', requireUser, express.json({ limit: '4kb' }), (req, res) => {
     res.set('Cache-Control', 'no-store');

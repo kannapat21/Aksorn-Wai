@@ -24,6 +24,14 @@ if (th) {
   fs.copyFileSync(th, path.join(OUT, 'clerk-th-TH.mjs'));
 }
 
+// onnxruntime-web: ตัวรันโมเดลถอดเสียงของร้าน (Typhoon ASR Edge) ในเบราว์เซอร์ลูกค้า
+const ort = find('onnxruntime-web/package.json');
+if (ort) {
+  const od = path.join(OUT, 'ort');
+  fs.mkdirSync(od, { recursive: true });
+  for (const f of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) fs.copyFileSync(path.join(path.dirname(ort), 'dist', f), path.join(od, f));
+}
+
 const ff = find('@ffmpeg/ffmpeg/package.json');
 const mb = find('mediabunny/package.json');
 if (!ff || !mb) {

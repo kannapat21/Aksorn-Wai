@@ -169,6 +169,9 @@ function loadConfig(overrides = {}) {
     subtitles: {
       // auto | mlx | faster-whisper | groq | off · ตั้ง GROQ_API_KEY ไว้ = auto ใช้ Groq (ไม่กินแรมเครื่องร้าน)
       engine: (!env.SUBTITLE_ENGINE || env.SUBTITLE_ENGINE === 'auto') && env.GROQ_API_KEY ? 'groq' : env.SUBTITLE_ENGINE || 'auto',
+      // ถอดเสียงในเบราว์เซอร์ลูกค้าด้วยโมเดลของร้าน (Typhoon ASR Edge) · edge = ใช้ก่อน ผลน่าสงสัย/เครื่องลูกค้าไม่ไหว ค่อยส่ง Groq · off = Groq อย่างเดียว
+      browserAsr: (env.SUBTITLE_BROWSER_ASR || 'edge').toLowerCase(),
+      edgeModel: fs.existsSync(path.join(ROOT, 'public', 'asr', 'edge', 'manifest.json')),
       python: env.SUBTITLE_PYTHON || (fs.existsSync(path.join(ROOT, '.venv-stt', 'bin', 'python')) ? path.join(ROOT, '.venv-stt', 'bin', 'python') : 'python3'),
       model: env.SUBTITLE_MODEL || '', // ว่าง = whisper-large-v3-turbo
       dir: writable('storage/subtitles', 'SUBTITLE_DIR'),
@@ -236,6 +239,7 @@ function loadConfig(overrides = {}) {
   if (CK.enabled && CK.publishableKey.slice(3, 7) !== CK.secretKey.slice(3, 7)) problems.push('CLERK_PUBLISHABLE_KEY กับ CLERK_SECRET_KEY ต้องมาจากโหมดเดียวกัน (test คู่ test หรือ live คู่ live)');
   const S = cfg.subtitles;
   if (!['auto', 'mlx', 'faster-whisper', 'groq', 'off'].includes(S.engine)) problems.push('SUBTITLE_ENGINE ต้องเป็น auto / mlx / faster-whisper / groq / off');
+  if (!['edge', 'off'].includes(S.browserAsr)) problems.push('SUBTITLE_BROWSER_ASR ต้องเป็น edge หรือ off');
   if (S.engine === 'groq' && !cfg.groq.apiKey) problems.push('SUBTITLE_ENGINE=groq ต้องตั้ง GROQ_API_KEY (สมัครฟรีที่ console.groq.com)');
   if (!['llm', 'rules', 'off'].includes(cfg.subtitleFix.mode)) problems.push('SUBTITLE_FIX ต้องเป็น llm / rules / off');
   if (!['server', 'browser'].includes(cfg.renderMode)) problems.push('RENDER_MODE ต้องเป็น server หรือ browser');

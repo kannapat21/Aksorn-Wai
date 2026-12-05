@@ -1,0 +1,11 @@
+Model: typhoon-asr-edge (typhoon-ai/typhoon-asr-edge)
+Authors: Typhoon team, SCB 10X
+Source: https://huggingface.co/typhoon-ai/typhoon-asr-edge
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0)
+         https://creativecommons.org/licenses/by-sa/4.0/
+
+The files in this folder (encoder.int8.onnx, decoder_joint.onnx, tokens.json, preproc.json, mel_fb.json)
+are an adaptation of that model: its weights converted from the NeMo checkpoint to ONNX (opset 17), the
+encoder's MatMul weights quantized to int8 with onnxruntime quantize_dynamic, and its tokenizer and
+feature-extraction settings written out as JSON. This adaptation is shared under the same license,
+CC-BY-SA-4.0. The model is provided as-is, without warranties, and is not endorsed by its authors.

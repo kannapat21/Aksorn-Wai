@@ -466,7 +466,8 @@ async function toWav(file, sampleRate, onProgress = () => {}) {
 export async function extractSpeech(file, onProgress = () => {}) {
   const { rate, pcm } = wavPcm(await toWav(file, 16000, onProgress));
   const voice = voiceFilter(pcm, rate); // ลดเสียงเบส/ระเบิดของเกม ปรับความดังเสียงพูด ก่อนส่งให้ Whisper
-  return planParts(pcm, rate).map((p) => ({ start: p.start, end: p.end, keepA: p.keepA, keepB: p.keepB, blob: new Blob([wavBytes(voice.subarray(p.a, p.b), rate)], { type: 'audio/wav' }) }));
+  // pcm: เสียงเดิมของท่อน ให้โมเดลของร้าน (Edge) ถอดในเครื่อง · blob: เสียงที่กรองแล้ว ส่งให้ Groq เมื่อต้องใช้
+  return planParts(pcm, rate).map((p) => ({ start: p.start, end: p.end, keepA: p.keepA, keepB: p.keepB, pcm: pcm.subarray(p.a, p.b), blob: new Blob([wavBytes(voice.subarray(p.a, p.b), rate)], { type: 'audio/wav' }) }));
 }
 
 // WAV 16-bit โมโน → { rate, pcm: Int16Array }

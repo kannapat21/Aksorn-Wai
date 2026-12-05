@@ -104,10 +104,43 @@ if (job) {
 }
 
 // ---------- 2) ใส่ซับ: เลือกคลิป → แยกเสียงในเครื่อง → ส่งเสียงทีละท่อนให้ร้านถอด ----------
-async function transcribeClip(id, file, csrf, ui) {
+// โมเดลถอดเสียงของร้าน (Typhoon ASR Edge) โหลดครั้งเดียวต่อหน้า · โหลด/รันไม่ได้ = ใช้ Groq แทน
+let edgeAsr = null;
+function loadEdge(onProgress) {
+  if (!edgeAsr) {
+    edgeAsr = (async () => {
+      if (typeof WebAssembly !== 'object' || (navigator.deviceMemory && navigator.deviceMemory < 2)) throw new Error('เครื่องนี้ไม่รองรับ');
+      const m = await import('./asr-edge.mjs');
+      return { ...(await m.createEdgeAsr({ onProgress })), looksWrong: m.looksWrong };
+    })();
+    edgeAsr.catch((e) => console.warn('[ใส่ซับ] ใช้ตัวถอดเสียงในเครื่องไม่ได้ ส่งให้ Groq แทน:', e));
+  }
+  return edgeAsr;
+}
+
+async function transcribeClip(id, file, csrf, ui, { edge = false } = {}) {
   ui.set(3, 'กำลังแยกเสียงพูดจากคลิป (ทำในเครื่องคุณ)');
   const parts = await extractSpeech(file, (p) => ui.set(3 + 22 * p, 'กำลังแยกเสียงพูดจากคลิป (ทำในเครื่องคุณ)'));
   const n = parts.length;
+  let asr = null;
+  if (edge) {
+    try {
+      asr = await loadEdge((p) => ui.set(25, `กำลังเตรียมตัวถอดเสียง (ครั้งแรกเท่านั้น) ${Math.round(p * 100)}%`));
+    } catch (e) { asr = null; }
+  }
+  // ถอดในเครื่องทีละท่อน (ไม่แย่งเครื่องกัน) · ผลดี = ส่งแค่คำ · ผลน่าสงสัย/ถอดไม่ได้ = ส่งเสียงให้ Groq ตามเดิม
+  let edgeLock = Promise.resolve();
+  const local = (p) => {
+    const run = edgeLock.then(async () => {
+      try {
+        const r = await asr.transcribe(p.pcm, { offset: p.start, keep: p.keepA !== undefined ? { a: p.keepA, b: p.keepB } : null });
+        if (asr.looksWrong(r.words, (p.keepB ?? p.end) - (p.keepA ?? p.start))) { console.warn('[ใส่ซับ] ผลจากเครื่องน่าสงสัย ส่งให้ Groq:', r.text); return null; }
+        return r.words;
+      } catch (e) { console.warn('[ใส่ซับ] ถอดในเครื่องไม่สำเร็จ ส่งให้ Groq:', e); return null; }
+    });
+    edgeLock = run.catch(() => {});
+    return run;
+  };
   const t0 = Date.now();
   let done = 0;
   let note = ''; // สถานะพิเศษ เช่น รอคิว (ให้ลูกค้าเห็นว่ายังทำงานอยู่ ไม่ใช่ค้าง/error)
@@ -125,15 +158,20 @@ async function transcribeClip(id, file, csrf, ui) {
     const waits = [3, 6, 12, 20, 30, 45, 60, 60, 60];
     const p = parts[i];
     const keep = p.keepA !== undefined ? `&a=${p.keepA.toFixed(3)}&b=${p.keepB.toFixed(3)}` : '';
+    const words = asr ? await local(p) : null;
     for (let attempt = 0; ; attempt++) {
       if (stopped) throw stopped;
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 150000);
       let r = null, j = {}, netErr = false;
       try {
-        r = await fetch(`/subtitles/${id}/audio?i=${i}&n=${n}&start=${p.start.toFixed(3)}${keep}`, {
-          method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'audio/wav', 'x-csrf-token': csrf }, body: p.blob, signal: ctl.signal,
-        });
+        r = words
+          ? await fetch(`/subtitles/${id}/words`, {
+            method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ i, n, words }), signal: ctl.signal,
+          })
+          : await fetch(`/subtitles/${id}/audio?i=${i}&n=${n}&start=${p.start.toFixed(3)}${keep}`, {
+            method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'audio/wav', 'x-csrf-token': csrf }, body: p.blob, signal: ctl.signal,
+          });
         try { j = await r.json(); } catch (e) { j = {}; }
       } catch (e) { netErr = true; } finally { clearTimeout(timer); }
       if (r && r.ok) { note = ''; return; }
@@ -199,7 +237,7 @@ if (subForm) {
       if (pc.converted) mapUi.set(1, 'แปลงคลิปเสร็จแล้ว กำลังเริ่มฟังเสียง');
       const r = await postJson('/subtitles/new', csrfOf(subForm), { order: style.value, name: file.name, bytes: file.size, width: info.width, height: info.height, duration: info.duration, audio: info.audio });
       await keepClip(r.id, clip);
-      await transcribeClip(r.id, clip, csrfOf(subForm), mapUi);
+      await transcribeClip(r.id, clip, csrfOf(subForm), mapUi, { edge: subForm.getAttribute('data-asr') === 'edge' });
       release();
       location.href = r.url;
     } catch (err) {
@@ -221,7 +259,7 @@ if (resume) {
     ui.error(''); pick.hidden = true;
     const release = guardLeave(true);
     try {
-      await transcribeClip(id, file, csrf, ui);
+      await transcribeClip(id, file, csrf, ui, { edge: resume.getAttribute('data-asr') === 'edge' });
       release();
       location.reload();
     } catch (e) {
