@@ -26,6 +26,7 @@
     "mediabunny": "^1.66.4",
     "nodemailer": "^6.9.16",
     "onnxruntime-web": "^1.31.1",
+    "prores-wasm-encoder": "1.0.3",
     "qrcode": "^1.5.4",
     "serverless-http": "^3.2.0"
   },

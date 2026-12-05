@@ -149,7 +149,7 @@ test('โหมดเบราว์เซอร์: CSP อนุญาต WebA
   assert.match(csp, /'wasm-unsafe-eval'/);
   assert.match(csp, /worker-src 'self' blob:/);
   assert.match(csp, /connect-src 'self' blob: data: https:\/\/cdn\.jsdelivr\.net/);
-  for (const f of ['/render-engine.js', '/render-ui.js', '/subplan.js']) assert.equal((await fetch(base + f)).status, 200, f);
+  for (const f of ['/render-engine.js', '/render-ui.js', '/subplan.js', '/vendor/movenc/pool.mjs', '/vendor/movenc/core.mjs']) assert.equal((await fetch(base + f)).status, 200, f);
 });
 
 test('ปรับแต่งในเบราว์เซอร์: ร้านส่งสูตร → เบราว์เซอร์สร้างเอง → แจ้งเสร็จ · ดาวน์โหลดซ้ำ = สร้างใหม่ (นับโควตา) · คนอื่นเข้าไม่ได้', async () => {
