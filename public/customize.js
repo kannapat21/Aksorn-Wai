@@ -102,7 +102,7 @@
   var playBtn = document.querySelector('[data-play]');
   function setPlaying(p) {
     playing = p;
-    playBtn.textContent = p ? '❚❚' : '▶';
+    playBtn.innerHTML = playBtn.getAttribute(p ? 'data-ic-pause' : 'data-ic-play') || (p ? 'II' : '>'); // ไอคอนวาดเอง (ไม่ใช้อักษรพิเศษ)
     if (p) t0 = performance.now() - current * 1000;
   }
   playBtn.addEventListener('click', function () { setPlaying(!playing); });

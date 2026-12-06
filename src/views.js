@@ -70,6 +70,21 @@ const ICON = {
   cc: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17 10.2a2.4 2.4 0 1 0 0 3.6"/></svg>',
   crown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>',
   download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+  // ไอคอนวาดเองของหน้าแก้ซับ (เส้นมน น้ำหนักเดียวกับไอคอนอื่น แทนอิโมจิ/สัญลักษณ์)
+  scissors: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="17.5" r="2.8"/><circle cx="17.5" cy="17.5" r="2.8"/><path d="M8.6 15.6 16.4 4.2M15.4 15.6 7.6 4.2"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15M9.5 6.5V4.8c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2v1.7"/><path d="M6.4 6.5l.9 12.6c.1 1 .9 1.8 1.9 1.8h5.6c1 0 1.8-.8 1.9-1.8l.9-12.6M10.2 10.5v6.2M13.8 10.5v6.2"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h13"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5 4.5 9l4 4"/><path d="M4.8 9h9.7a5 5 0 0 1 0 10H10"/></svg>',
+  revert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 12.5A7 7 0 1 0 7.6 6.6"/><path d="M7.9 2.9 7.4 6.8l3.9.6"/></svg>',
+  style: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5 10 4.5h1.2l5.6 15"/><path d="M6.6 14h8.3"/><circle cx="19" cy="6" r="2.2"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+  chevDown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>',
+  chevL: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>',
+  chevR: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>',
+  moveV: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v17M8.5 7 12 3.5 15.5 7M8.5 17l3.5 3.5 3.5-3.5"/></svg>',
+  checker: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 12h16M12 4v16" stroke-dasharray="2.7 2.6"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg>',
 };
 
 // โลโก้: ตัว "อ" กับแถบ 3 ช่วง (ส่วนเข้า · ภาพนิ่ง · ส่วนออก) ไฟล์เดียวกับ public/logo.svg
@@ -995,13 +1010,13 @@ ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
       </div>
       <div class="cz-bar">
         <div class="seg" role="group" aria-label="พื้นหลังตัวอย่าง">
-          <button type="button" class="active" data-bg-btn="checker" title="โปร่งใส">▦</button>
+          <button type="button" class="active" data-bg-btn="checker" title="โปร่งใส" aria-label="พื้นโปร่งใส">${ICON.checker}</button>
           <button type="button" data-bg-btn="green" title="พื้นเขียว"><i class="dotc" style="background:#00ff00"></i></button>
           <button type="button" data-bg-btn="black" title="พื้นดำ"><i class="dotc" style="background:#000"></i></button>
           <button type="button" data-bg-btn="white" title="พื้นขาว"><i class="dotc" style="background:#fff"></i></button>
         </div>
         <div class="seg" role="group" aria-label="เล่น">
-          <button type="button" data-play aria-label="หยุด/เล่น">❚❚</button>
+          <button type="button" data-play aria-label="หยุด/เล่น" data-ic-play="${esc(ICON.play)}" data-ic-pause="${esc(ICON.pause)}">${ICON.pause}</button>
           <button type="button" data-hold aria-label="ดูท่าค้าง">ค้าง</button>
         </div>
       </div>
@@ -1013,7 +1028,7 @@ ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
 
   <form class="cz-form" method="post" action="/library/${esc(order.id)}/customize" data-cz-form>
     <div class="wiz-head" data-wiz-head hidden>
-      <a class="wiz-x" href="/library/${esc(order.id)}" aria-label="ออกจากหน้าปรับแต่ง">✕</a>
+      <a class="wiz-x" href="/library/${esc(order.id)}" aria-label="ออกจากหน้าปรับแต่ง">${ICON.x}</a>
       <div class="wiz-title"><span class="wiz-n" data-wiz-n>1/5</span><b data-wiz-title></b></div>
       <div class="wiz-dots" data-wiz-dots role="tablist" aria-label="ขั้นตอน"></div>
     </div>

@@ -233,12 +233,14 @@ ${removeForm(job, csrf)}
     owned: owned.map(({ order, p: pp }) => ({ id: order.id, slug: pp.slug, title: pp.title, motion: pp.motion })),
     fonts: fonts.map((f) => ({ id: f.id, weight: f.weight, chars: f.chars || null, label: f.label })),
     csrf, disabled: rendering, browser: bm,
+    icons: { revert: ICON.revert, style: ICON.sliders },
   };
   const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   const swatches = (name, list, cur) => list.map((c) => `<button type="button" class="swatch${c === cur ? ' active' : ''}" data-swatch="${name}" data-color="${c}" style="--c:${c}" aria-label="สี ${c}"></button>`).join('');
   const seg = (name, opts, cur) => `<div class="seg seg-wide">${opts.map(([k, l]) => `<label class="seg-opt"><input type="radio" name="${name}" value="${k}" ${cur === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
   const fontOpts = fonts.map((f) => `<label class="font-opt"><input type="radio" name="font" value="${esc(f.id)}" ${f.id === job.font ? 'checked' : ''}><span class="font-sample" style="font-family:'tt-${esc(f.id)}';font-weight:${esc(f.weight || 700)}">ซับไทย สวัสดี</span><small>${esc(f.label)}${f.user ? ' · <b>ของฉัน</b>' : ''}</small></label>`).join('');
-  const styleCards = owned.map(({ order, p: pp }) => `<label class="sub-chip"><input type="radio" name="order" value="${esc(order.id)}" data-slug="${esc(pp.slug)}" ${order.id === job.order_id ? 'checked' : ''}><span>${esc(pp.title)}</span></label>`).join('');
+  // แบบ (แอนิเมชัน): การ์ดมีภาพตัวอย่าง เลื่อนซ้าย-ขวา · ใช้บ่อยขึ้นก่อน (public/subtitles.js)
+  const styleCards = owned.map(({ order, p: pp }) => `<label class="sub-chip look-chip"><input type="radio" name="order" value="${esc(order.id)}" data-slug="${esc(pp.slug)}" ${order.id === job.order_id ? 'checked' : ''}><span><img src="/previews/${esc(pp.slug)}_vertical.jpg" alt="" loading="lazy" width="54" height="96"><b>${esc(pp.title)}</b></span></label>`).join('');
 
   return layout({
     title: 'ตรวจคำและเลือกแบบ', shopName: cfg.shopName, user, csrf, noindex: true, page: 'page-subtitles page-sub-edit', wide: true, tab: 'subs',
@@ -254,17 +256,11 @@ ${!rendering && !cues.length ? `<div class="note">${ICON.shield}<span><b>ระ�
       <video ${bm ? '' : `src="/subtitles/${esc(job.id)}/source" `}playsinline preload="metadata" data-video></video>
       <div class="sub-band" data-band title="ลากขึ้นลงเพื่อย้ายตำแหน่งซับ"><div class="cz-text sub-text" data-sub-text><span class="fill"></span></div></div>
       <button type="button" class="sub-play" data-play aria-label="เล่น/หยุด">${ICON.play}</button>
-      ${rendering ? '' : '<span class="sub-drag-hint" data-drag-hint>↕ ลากซับเพื่อย้ายตำแหน่ง</span>'}
+      ${rendering ? '' : `<span class="sub-drag-hint" data-drag-hint>${ICON.moveV} ลากซับเพื่อย้ายตำแหน่ง</span>`}
     </div>
     ${bm ? `<div data-local-clip="${esc(job.id)}">${clipAsk('เลือกคลิปเดิมเพื่อดูตัวอย่างและสร้างคลิป')}</div>` : ''}
   </div>
   <div data-filters></div>
-  <div class="look-sheet" data-look-sheet role="dialog" aria-modal="true" aria-labelledby="look-sheet-h" hidden>
-    <div class="look-sheet-box">
-      <div class="look-sheet-top"><b id="look-sheet-h" data-look-h>แบบของบรรทัดนี้</b><button type="button" class="sub-mini" data-look-close aria-label="ปิด">✕</button></div>
-      <div class="look-sheet-body" data-look-body></div>
-    </div>
-  </div>
   <div class="sub-tabs" role="tablist" aria-label="เครื่องมือ">
     <button type="button" class="sub-tab active" role="tab" aria-selected="true" data-sub-tab="words">${ICON.edit}<span>แก้คำ</span></button>
     <button type="button" class="sub-tab" role="tab" aria-selected="false" data-sub-tab="look"><span class="sub-tab-aa" aria-hidden="true">Aa</span><span>หน้าตาซับ</span></button>
@@ -274,8 +270,8 @@ ${!rendering && !cues.length ? `<div class="note">${ICON.shield}<span><b>ระ�
     <div class="sub-tl-bar">
       <button type="button" class="sub-mini sub-tl-play" data-tl-play aria-label="เล่น/หยุด">${ICON.play}</button>
       <span class="sub-tl-clock" data-clock>0:00</span>
-      <button type="button" class="sub-mini" data-tl-undo title="เลิกทำ (Ctrl/⌘+Z)" aria-label="เลิกทำ" disabled>↶</button>
-      <span class="sub-tl-zoom"><button type="button" class="sub-mini" data-tl-zoom="-1" aria-label="ย่อไทม์ไลน์">−</button><button type="button" class="sub-mini" data-tl-zoom="1" aria-label="ขยายไทม์ไลน์">+</button></span>
+      <button type="button" class="sub-mini" data-tl-undo title="เลิกทำ (Ctrl/⌘+Z)" aria-label="เลิกทำ" disabled>${ICON.undo}</button>
+      <span class="sub-tl-zoom"><button type="button" class="sub-mini" data-tl-zoom="-1" aria-label="ย่อไทม์ไลน์">${ICON.minus}</button><button type="button" class="sub-mini" data-tl-zoom="1" aria-label="ขยายไทม์ไลน์">${ICON.plus}</button></span>
     </div>
     <div class="sub-tl-scroll" data-tl-scroll>
       <div class="sub-tl-track" data-tl-track role="slider" tabindex="0" aria-label="ไทม์ไลน์ เลื่อนเวลา" aria-valuemin="0" aria-valuemax="${esc(Math.round(job.duration))}" aria-valuenow="0">
@@ -285,35 +281,47 @@ ${!rendering && !cues.length ? `<div class="note">${ICON.shield}<span><b>ระ�
       <canvas class="sub-tl-wave" data-tl-wave aria-hidden="true"></canvas>
     </div>
     <div class="sub-tl-tools" ${rendering ? 'hidden' : ''}>
-      <button type="button" class="sub-tool" data-tl-split title="แบ่งบรรทัดตรงเส้นเวลา (S)">✂ แบ่ง</button>
-      <button type="button" class="sub-tool" data-tl-del>🗑 ลบ</button>
-      <button type="button" class="sub-tool" data-add>+ เพิ่มบรรทัด</button>
-      <button type="button" class="sub-tool" data-tl-look title="เปลี่ยนแอนิเมชันของบรรทัดนี้">✦ แบบ</button>
-      <button type="button" class="sub-tool" data-tl-edit hidden>✎ แก้คำ</button>
+      <button type="button" class="sub-tool" data-tl-split title="แบ่งบรรทัดตรงเส้นเวลา (S)">${ICON.scissors}<span>แบ่ง</span></button>
+      <button type="button" class="sub-tool" data-tl-del>${ICON.trash}<span>ลบ</span></button>
+      <button type="button" class="sub-tool" data-add>${ICON.plus}<span>เพิ่ม</span></button>
+      <button type="button" class="sub-tool" data-tl-look title="ปรับหน้าตาเฉพาะบรรทัดนี้">${ICON.sliders}<span>หน้าตา</span></button>
+      <button type="button" class="sub-tool" data-tl-edit hidden>${ICON.edit}<span>แก้คำ</span></button>
     </div>
   </div>
   <div class="sub-lines-head">
-    <p class="muted small sub-hint">แตะข้อความเพื่อแก้ · กด ✦ เพื่อเปลี่ยนแบบเฉพาะบรรทัด</p>
+    <p class="muted small sub-hint">แตะข้อความเพื่อแก้ · กด <span class="sub-hint-ic">${ICON.sliders}</span> ปรับหน้าตาเฉพาะบรรทัด</p>
     ${rendering ? '' : '<button type="button" class="sub-mini" data-multi aria-pressed="false">เลือกหลายบรรทัด</button>'}
   </div>
   <div class="sub-multi" data-multi-bar hidden>
     <b data-multi-n>เลือก 0 บรรทัด</b>
     <button type="button" class="sub-mini" data-multi-all>ทั้งหมด</button>
-    <button type="button" class="sub-mini primary" data-multi-look disabled>✦ เปลี่ยนแบบ</button>
+    <button type="button" class="sub-mini primary" data-multi-look disabled>${ICON.sliders}<span>ปรับหน้าตา</span></button>
     <button type="button" class="sub-mini" data-multi-done>เสร็จ</button>
   </div>
   <p class="muted small sub-fix-note" data-fix-note hidden></p>
   <ol class="sub-lines" data-lines aria-label="ข้อความซับทุกบรรทัด"></ol>
   </div>
   <div class="sub-pane" data-pane="look" hidden>
+    <div class="sub-scope" data-scope ${rendering ? 'hidden' : ''}>
+      <div class="seg seg-wide" role="radiogroup" aria-label="ปรับกับบรรทัดไหน">
+        <label class="seg-opt"><input type="radio" name="scope" value="all" checked><span>ทุกบรรทัด</span></label>
+        <label class="seg-opt"><input type="radio" name="scope" value="line"><span>เฉพาะบรรทัด</span></label>
+      </div>
+      <div class="sub-scope-bar" data-scope-bar hidden>
+        <button type="button" class="sub-mini" data-scope-step="-1" aria-label="บรรทัดก่อนหน้า">${ICON.chevL}</button>
+        <span class="sub-scope-name" data-scope-name></span>
+        <button type="button" class="sub-mini" data-scope-step="1" aria-label="บรรทัดถัดไป">${ICON.chevR}</button>
+      </div>
+      <p class="muted small sub-scope-note" data-scope-note></p>
+    </div>
     <fieldset class="cz-field sub-look-f" ${rendering ? 'disabled' : ''} data-look>
       <legend class="sr-only">หน้าตาซับ <span data-look-sum></span></legend>
-      <p class="sub-label">แบบหลัก <span class="muted small">ใช้กับทุกบรรทัด</span></p>
-      <div class="sub-chips" data-main-chips>${styleCards}</div>
+      <p class="sub-label">แบบ</p>
+      <div class="sub-chips look-chips" data-main-chips>${styleCards}</div>
       <p class="muted small" data-motion-note></p>
       <p class="sub-label" id="sub-font-l">ฟอนต์</p>
       <div class="font-pick" data-font-pick>
-        <button type="button" class="font-cur" data-font-cur aria-expanded="false" aria-labelledby="sub-font-l"><span data-font-cur-name></span><i aria-hidden="true">▾</i></button>
+        <button type="button" class="font-cur" data-font-cur aria-expanded="false" aria-labelledby="sub-font-l"><span data-font-cur-name></span><i aria-hidden="true">${ICON.chevDown}</i></button>
         <div class="font-list" data-font-list role="radiogroup" aria-labelledby="sub-font-l" hidden>
           ${fontOpts}
           <a class="font-add" href="/library/fonts">+ เพิ่มฟอนต์ของฉัน (.ttf / .otf)</a>
@@ -324,7 +332,7 @@ ${!rendering && !cues.length ? `<div class="note">${ICON.shield}<span><b>ระ�
         <input type="range" id="sub-size" name="size" min="${SIZE_MIN}" max="${SIZE_MAX}" step="5" value="${esc(sizePct(job.size))}" data-size>
         <div class="sub-size-q"><button type="button" class="sub-mini" data-size-q="80">เล็ก</button><button type="button" class="sub-mini" data-size-q="100">กลาง</button><button type="button" class="sub-mini" data-size-q="125">ใหญ่</button><button type="button" class="sub-mini" data-size-q="150">ใหญ่มาก</button></div>
       </div>
-      <p class="sub-label">ตำแหน่ง <span class="muted small">หรือลากซับบนวิดีโอ</span></p>
+      <p class="sub-label">ตำแหน่ง <span class="muted small">หรือลากบนวิดีโอ</span></p>
       ${seg('position', [['top', 'บน'], ['middle', 'กลาง'], ['bottom', 'ล่าง']], job.position)}
       <p class="sub-label">สีตัวอักษร</p>
       <div class="swatches">${swatches('fill', FILL_SWATCHES, job.fill)}<label class="swatch-pick"><input type="color" name="fill" value="${esc(job.fill)}" aria-label="เลือกสีเอง"><span>เลือกเอง</span></label></div>

@@ -1617,8 +1617,16 @@ function createApp(cfg, opts = {}) {
     const p = productsBySlug.get(job.product_slug);
     const font = fontSpec(job.user_id, job.font);
     const { w, h } = R.outSize(job.width, job.height, job.browser ? R.MAX_SIDE_BROWSER : R.MAX_SIDE);
+    const cues = subRenderCues(job, subtitles.cuesOf(job), (slug) => { const x = productsBySlug.get(slug); return (x && x.motion) || null; });
+    // ฟอนต์ทุกตัวที่ใช้ในคลิป (บรรทัดเลือกฟอนต์เองได้) · ฟอนต์ที่หายไปแล้ว → ใช้ฟอนต์หลัก
+    const fonts = { [job.font]: font };
+    for (const c of cues) {
+      if (!(c.font in fonts)) fonts[c.font] = fontSpec(job.user_id, c.font);
+      if (!fonts[c.font]) c.font = job.font;
+    }
+    for (const k of Object.keys(fonts)) if (!fonts[k]) delete fonts[k];
     return {
-      id: job.id, cues: subRenderCues(job, subtitles.cuesOf(job), (slug) => { const x = productsBySlug.get(slug); return (x && x.motion) || null; }),
+      id: job.id, cues, fonts,
       motion: (p && p.motion) || 'pop', fill: job.fill, stroke: job.stroke,
       strokeRatio: custom.OUTLINES[job.outline] || 0, shadow: Boolean(job.shadow), size: job.size, position: job.position,
       font, out: { w, h }, layout: R.layoutFor(w, h, { size: job.size, position: job.position }), fps: R.FPS, duration: job.duration,
@@ -1696,7 +1704,8 @@ function createApp(cfg, opts = {}) {
     }
     if (body.cues) {
       // แต่ละบรรทัดเลือกแบบเองได้ เฉพาะแบบที่อยู่ในคลัง
-      const r = subtitles.saveCues(job, body.cues, { styles: owned.map((o) => o.product_slug) });
+      // หน้าตาเฉพาะบรรทัด: ฟอนต์ต้องเป็นฟอนต์ที่ลูกค้าใช้ได้
+      const r = subtitles.saveCues(job, body.cues, { styles: owned.map((o) => o.product_slug), fonts: subFonts(job.user_id).map((f) => f.id) });
       if (r.error) return r;
       return { cues: r.cues };
     }
