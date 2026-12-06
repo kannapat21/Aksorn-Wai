@@ -208,7 +208,17 @@
   var MAX_LOOKS = 8;
   var cleanP = function (p) { return p && bySlug[p] ? p : null; }; // แบบที่ไม่มีในคลังแล้ว → กลับไปใช้แบบหลัก
   // o = ข้อความที่ระบบได้ยินก่อนแก้คำผิด (มีเฉพาะบรรทัดที่ระบบแก้ให้) กด ↺ ใช้คำเดิมได้
-  var cues = D.cues.map(function (c) { return { id: c.id, start: c.start, end: c.end, text: c.text, w: c.w || null, p: cleanP(c.p), o: c.o || null }; });
+  // s = หน้าตาเฉพาะบรรทัด { font fill stroke outline shadow size pos } (ไม่มี = ใช้ค่าของทุกบรรทัด)
+  var FIELDS = ['font', 'fill', 'stroke', 'outline', 'shadow', 'size'];
+  var cleanS = function (x) {
+    if (!x || typeof x !== 'object') return null;
+    var o = {};
+    FIELDS.concat(['pos']).forEach(function (k) { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = k === 'shadow' ? Boolean(x[k]) : String(x[k]); });
+    if (o.font && !D.fonts.some(function (f) { return f.id === o.font; })) delete o.font; // ฟอนต์ที่ลบไปแล้ว → ฟอนต์หลัก
+    return Object.keys(o).length ? o : null;
+  };
+  var cueOf = function (c) { return { id: c.id, start: c.start, end: c.end, text: c.text, w: c.w || null, p: cleanP(c.p), o: c.o || null, s: cleanS(c.s) }; };
+  var cues = D.cues.map(cueOf);
   var style = D.style;
   if (!style.looks || typeof style.looks !== 'object') style.looks = {};
   var video = $('[data-video]'), player = $('[data-player]'), band = $('[data-band]'), el = $('[data-sub-text]');
@@ -224,13 +234,21 @@
   var isMain = function (c) { var m = mainLook(); return !c || !c.p || !bySlug[c.p] || Boolean(m && c.p === m.slug); };
   var motionOf = function (c) { var o = lookOf(c); return o ? o.motion : 'pop'; };
   // ตำแหน่งของบรรทัด: แบบหลักใช้ตำแหน่งหลัก · แบบอื่นใช้ตำแหน่งของแบบนั้น (ยังไม่เคยลาก = ตำแหน่งหลัก)
-  var posOf = function (c) { return isMain(c) ? style.position : (style.looks[c.p] || style.position); };
+  var posOf = function (c) { return (c && c.s && c.s.pos) || (isMain(c) ? style.position : (style.looks[c.p] || style.position)); };
+  // หน้าตาจริงของบรรทัด = ค่าของทุกบรรทัด ทับด้วยค่าเฉพาะบรรทัด
+  var eff = function (c) {
+    var o = {};
+    FIELDS.forEach(function (k) { o[k] = c && c.s && c.s[k] !== undefined ? c.s[k] : style[k]; });
+    o.shadow = Boolean(o.shadow);
+    return o;
+  };
+  var custom = function (c) { return Boolean(c && c.s); };
   var looksUsed = function (list) {
     var seen = [];
     (list || cues).forEach(function (c) { var o = lookOf(c); if (o && seen.indexOf(o.slug) < 0) seen.push(o.slug); });
     return seen;
   };
-  var fontOf = function () { return D.fonts.filter(function (f) { return f.id === style.font; })[0] || D.fonts[0]; };
+  var fontOf = function (c) { var id = eff(c).font; return D.fonts.filter(function (f) { return f.id === id; })[0] || D.fonts[0]; };
   var graphemes = function (s) { return window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(s), function (x) { return x.segment; }) : Array.from(s); };
   // คำในบรรทัดที่เพิ่งแก้ (ร้านคำนวณใหม่ตอนบันทึก) แบ่งเวลาตามจำนวนตัวอักษร เหมือนฝั่งร้าน
   function spread(text, dur) {
@@ -255,17 +273,19 @@
     player.style.width = Math.round(pw) + 'px';
     player.style.height = Math.round(pw * D.height / D.width) + 'px';
     scale = player.clientWidth / D.width;
-    lay = window.TTSubPlan.layoutFor(D.width, D.height, { size: style.size, position: style.position });
+    // แถบสูงเท่าบรรทัดที่ตัวใหญ่สุด (แต่ละบรรทัดขนาดไม่เท่ากันได้) เหมือนตอนสร้างคลิป
+    var bh = window.TTSubPlan.maxBand(D.width, D.height, cues.map(function (c) { return { size: eff(c).size }; }), { size: style.size });
+    lay = window.TTSubPlan.layoutFor(D.width, D.height, { size: style.size, position: style.position, band: bh });
     band.style.height = (lay.band * scale) + 'px';
     placeBand(shown);
     dirty = true;
   }
   // วางแถบซับตามตำแหน่งของบรรทัดที่กำลังแสดง (คนละแบบอยู่คนละที่ได้)
-  var shown = null, bandY = 0;
+  var shown = null, bandY = 0, cueLay = null;
   function placeBand(c) {
     shown = c || null;
-    var L = window.TTSubPlan.layoutFor(D.width, D.height, { size: style.size, position: posOf(c) });
-    bandY = L.y;
+    var L = window.TTSubPlan.cueLayout(D.width, D.height, { size: eff(c).size, pos: posOf(c) }, { size: style.size, position: style.position, band: lay.band });
+    bandY = L.y; cueLay = L;
     band.style.top = (L.y * scale) + 'px';
     var o = lookOf(c);
     band.setAttribute('aria-label', 'ตำแหน่งซับ' + (o && !isMain(c) ? ' แบบ ' + o.title : '') + ' ลากหรือกดลูกศรขึ้นลง');
@@ -296,12 +316,12 @@
     var c = cues[i], T = timingOf(c), motion = motionOf(c);
     if (i !== cur || dirty) {
       placeBand(c);
-      var f = fontOf();
+      var f = fontOf(c), e = eff(c);
       M.setup(el, {
         text: c.text, words: motion === 'kinetic' && T.words.join('') === c.text ? T.words : null,
-        fontFamily: 'tt-' + f.id, weight: f.weight, fill: style.fill, stroke: style.stroke,
-        strokeRatio: OUTLINES[style.outline] || 0, shadow: style.shadow, motion: motion,
-        width: player.clientWidth, height: lay.band * scale, filterId: 'subf', fixedSize: lay.fontPx * scale, maxW: 0.92, maxH: 0.92,
+        fontFamily: 'tt-' + f.id, weight: f.weight, fill: e.fill, stroke: e.stroke,
+        strokeRatio: OUTLINES[e.outline] || 0, shadow: e.shadow, motion: motion,
+        width: player.clientWidth, height: lay.band * scale, filterId: 'subf', fixedSize: cueLay.fontPx * scale, maxW: 0.92, maxH: 0.92,
       });
       cur = i; dirty = false;
     }
@@ -313,12 +333,12 @@
     var c = cues[Math.max(0, sel)] || cues[0], T = timingOf(c), motion = motionOf(c);
     if (cur !== -3 || dirty || shown !== c) {
       placeBand(c);
-      var f = fontOf();
+      var f = fontOf(c), e = eff(c);
       M.setup(el, {
         text: c.text || 'ตัวอย่างซับ', words: null,
-        fontFamily: 'tt-' + f.id, weight: f.weight, fill: style.fill, stroke: style.stroke,
-        strokeRatio: OUTLINES[style.outline] || 0, shadow: style.shadow, motion: motion,
-        width: player.clientWidth, height: lay.band * scale, filterId: 'subf', fixedSize: lay.fontPx * scale, maxW: 0.92, maxH: 0.92,
+        fontFamily: 'tt-' + f.id, weight: f.weight, fill: e.fill, stroke: e.stroke,
+        strokeRatio: OUTLINES[e.outline] || 0, shadow: e.shadow, motion: motion,
+        width: player.clientWidth, height: lay.band * scale, filterId: 'subf', fixedSize: cueLay.fontPx * scale, maxW: 0.92, maxH: 0.92,
       });
       cur = -3; dirty = false;
     }
@@ -332,7 +352,10 @@
   function setPos(pct) {
     pct = Math.round(Math.max(P.POS_MIN, Math.min(P.POS_MAX, pct)) * 10) / 10;
     if (Math.abs(pct - 50) < 1.5) pct = 50; // ดูดเข้ากึ่งกลางจอ
-    if (shown && !isMain(shown)) style.looks[shown.p] = String(pct); // ย้ายเฉพาะแบบของบรรทัดที่เห็นอยู่
+    var tg = targetsNow();
+    if (shown && tg.indexOf(shown) >= 0) tg.forEach(function (c) { c.s = c.s || {}; c.s.pos = String(pct); }); // เฉพาะบรรทัด: ย้ายบรรทัดที่เลือก
+    else if (shown && shown.s && shown.s.pos) shown.s.pos = String(pct); // บรรทัดที่ตั้งตำแหน่งเอง: ย้ายบรรทัดนั้น
+    else if (shown && !isMain(shown)) style.looks[shown.p] = String(pct); // ย้ายเฉพาะแบบของบรรทัดที่เห็นอยู่
     else {
       style.position = String(pct);
       $$('input[name="position"]', look).forEach(function (r) { r.checked = false; });
@@ -342,7 +365,9 @@
   function curPct() { return ((bandY + lay.band / 2) / D.height) * 100; }
   function movedNote() {
     var o = lookOf(shown);
-    if (o && !isMain(shown)) saveState.textContent = 'ย้ายเฉพาะแบบ "' + o.title + '"';
+    if (shown && shown.s && shown.s.pos) saveState.textContent = 'ย้ายเฉพาะบรรทัดนี้';
+    else if (o && !isMain(shown)) saveState.textContent = 'ย้ายเฉพาะแบบ "' + o.title + '"';
+    syncPosRadios();
   }
   if (!disabled) {
     band.tabIndex = 0;
@@ -359,6 +384,7 @@
       if (!bandDrag) return;
       var dy = e.clientY - bandDrag.y0;
       if (!bandDrag.moved && Math.abs(dy) < 3) return;
+      if (!bandDrag.moved) snap();
       bandDrag.moved = true;
       setPos(bandDrag.p0 + (dy / player.clientHeight) * 100);
     });
@@ -375,6 +401,7 @@
     band.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault(); e.stopPropagation();
+      snapSoon();
       setPos(curPct() + (e.key === 'ArrowUp' ? -2 : 2)); changed(); movedNote();
     });
   }
@@ -386,15 +413,19 @@
   function restyle() {
     var f = fontOf(), token = ++fontToken;
     var sample = cues.map(function (c) { return c.text; }).join(' ').slice(0, 400) || 'ก';
-    (document.fonts ? document.fonts.load(f.weight + ' 100px "tt-' + f.id + '"', sample) : Promise.resolve()).catch(function () {}).then(function () {
+    // โหลดทุกฟอนต์ที่ใช้อยู่ (บางบรรทัดใช้ฟอนต์ของตัวเอง)
+    var used = [f];
+    cues.forEach(function (c) { var x = fontOf(c); if (used.indexOf(x) < 0) used.push(x); });
+    (document.fonts ? Promise.all(used.map(function (x) { return document.fonts.load(x.weight + ' 100px "tt-' + x.id + '"', sample); })) : Promise.resolve()).catch(function () {}).then(function () {
       if (token !== fontToken) return;
       measure(); draw();
     });
     var o = mainLook();
     lookSum.textContent = (o ? o.title : '') + ' · ' + f.label;
-    motionNote.textContent = NOTE[motionOf(null)] || '';
+    var tg = targetsNow();
+    motionNote.textContent = NOTE[motionOf(tg[0] || null)] || '';
     var sr = $('[data-stroke-row]');
-    if (sr) sr.classList.toggle('dim', style.outline === 'none');
+    if (sr) sr.classList.toggle('dim', eff(tg[0] || null).outline === 'none');
   }
   video.addEventListener('play', function () { player.classList.add('playing'); kick(); });
   video.addEventListener('pause', function () { player.classList.remove('playing'); draw(); });
@@ -412,7 +443,6 @@
   playBtn.addEventListener('click', function (e) { e.stopPropagation(); toggle(); });
   player.addEventListener('click', toggle);
   document.addEventListener('keydown', function (e) {
-    if (sheet && !sheet.hidden) return; // กล่องเลือกแบบเปิดอยู่: ไม่ใช้คีย์ลัดของหน้า
     var tag = (document.activeElement && document.activeElement.tagName) || '';
     var typing = /INPUT|TEXTAREA|SELECT/.test(tag);
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
@@ -441,19 +471,28 @@
   var r2 = function (x) { return Math.round(x * 100) / 100; };
   var clamp = function (x, a, b) { return Math.max(a, Math.min(b, x)); };
 
+  // เลิกทำได้ทั้งข้อความ เวลา และหน้าตา (ทุกบรรทัด/เฉพาะบรรทัด)
+  var lastSnap = 0;
   function snap() {
-    hist.stack.push(JSON.stringify(cues));
+    hist.stack.push(JSON.stringify({ cues: cues, style: style }));
     if (hist.stack.length > 60) hist.stack.shift();
+    lastSnap = Date.now();
     if (undoBtn) undoBtn.disabled = disabled;
   }
+  // ลากแถบสี/ขนาดต่อเนื่อง = เลิกทำครั้งเดียว
+  function snapSoon() { if (Date.now() - lastSnap > 800) snap(); else lastSnap = Date.now(); }
   function undo() {
     if (disabled || !hist.stack.length) return;
-    cues = JSON.parse(hist.stack.pop());
+    var keep = targets.map(function (c) { return cues.indexOf(c); });
+    var st = JSON.parse(hist.stack.pop());
+    cues = st.cues; style = st.style;
+    targets = keep.map(function (i) { return cues[i]; }).filter(Boolean);
+    if (!targets.length) scope = 'all';
     hist.typingFocus = false;
     multiSel = [];
     if (undoBtn) undoBtn.disabled = !hist.stack.length;
     sel = Math.min(sel, cues.length - 1);
-    renderList(); changed();
+    renderList(); refreshPane(); restyle(); changed();
     saveState.textContent = 'เลิกทำแล้ว';
   }
   function seek(t) {
@@ -464,6 +503,8 @@
     sel = i;
     $$('.sub-tl-cue.sel', tlCues).forEach(function (b) { b.classList.remove('sel'); });
     if (i < 0) return;
+    // ปรับเฉพาะบรรทัดอยู่: แตะบรรทัดอื่น = ปรับบรรทัดนั้นแทน (เหมือนแอปตัดต่อ)
+    if (scope === 'line' && targets.length <= 1 && cues[i] && targets[0] !== cues[i]) { targets = [cues[i]]; refreshPane(); }
     var b = tlCues.children[i];
     if (b) {
       b.classList.add('sel');
@@ -484,7 +525,8 @@
     if (c.end - c.start < MIN * 2) { setErr('บรรทัดนี้สั้นเกินกว่าจะแบ่ง'); return; }
     var mid = r2(clamp(at, c.start + MIN, c.end - MIN));
     snap();
-    cues.splice(i, 1, { id: '', start: c.start, end: mid, text: a.trim(), w: null, p: c.p || null }, { id: '', start: mid, end: c.end, text: b.trim(), w: null, p: c.p || null });
+    var cs = function () { return c.s ? JSON.parse(JSON.stringify(c.s)) : null; };
+    cues.splice(i, 1, { id: '', start: c.start, end: mid, text: a.trim(), w: null, p: c.p || null, s: cs() }, { id: '', start: mid, end: c.end, text: b.trim(), w: null, p: c.p || null, s: cs() });
     setErr('');
     renderList(); changed();
     select(i + 1);
@@ -525,9 +567,9 @@
     b.style.width = Math.max(4, (c.end - c.start) * pps) + 'px';
     var s = $('span', b);
     s.textContent = c.text || '…';
-    var o = lookOf(c), own = !isMain(c);
-    b.classList.toggle('lk', own);
-    if (own && o) { b.style.setProperty('--lk', o.color); b.title = o.title; } else { b.style.removeProperty('--lk'); b.removeAttribute('title'); }
+    var o = lookOf(c), own = !isMain(c), mine = own || custom(c);
+    b.classList.toggle('lk', mine);
+    if (mine) { b.style.setProperty('--lk', own && o ? o.color : 'var(--accent)'); b.title = own && o ? o.title : 'ปรับหน้าตาเฉพาะบรรทัด'; } else { b.style.removeProperty('--lk'); b.removeAttribute('title'); }
     b.classList.toggle('pk', multi && multiSel.indexOf(c) >= 0);
   }
   function tlRender() {
@@ -615,7 +657,7 @@
     if (e.target.closest('[data-tl-split]')) { splitAtHead(); return; }
     if (e.target.closest('[data-tl-edit]')) { var ei = pick(); if (ei >= 0) openEdit(ei); else setErr('แตะบล็อกซับที่ต้องการแก้ก่อน'); return; }
     if (e.target.closest('[data-tl-del]')) { var di = pick(); if (di >= 0) removeCue(di); else setErr('แตะบล็อกซับที่ต้องการลบก่อน'); return; }
-    if (e.target.closest('[data-tl-look]')) { var li2 = pick(); if (li2 >= 0) openSheet([cues[li2]]); else setErr('แตะบล็อกซับที่ต้องการเปลี่ยนแบบก่อน'); return; }
+    if (e.target.closest('[data-tl-look]')) { var li2 = pick(); if (li2 >= 0) styleLines([cues[li2]]); else setErr('แตะบล็อกซับที่ต้องการปรับก่อน'); return; }
     if (e.target.closest('[data-tl-undo]')) undo();
   });
   tlScroll.addEventListener('wheel', function (e) {
@@ -727,7 +769,7 @@
     cues.forEach(function (c, i) {
       var li = document.createElement('li');
       li.className = 'sub-line';
-      li.innerHTML = '<input type="checkbox" class="sub-line-ck" tabindex="-1"><button type="button" class="sub-line-t" data-line-seek tabindex="-1"></button><input type="text" class="sub-line-in" maxlength="120" enterkeyhint="next" placeholder="พิมพ์ข้อความซับ"><button type="button" class="sub-line-un" data-line-undo tabindex="-1" hidden>↺</button><button type="button" class="sub-line-lk" data-line-look></button>';
+      li.innerHTML = '<input type="checkbox" class="sub-line-ck" tabindex="-1"><button type="button" class="sub-line-t" data-line-seek tabindex="-1"></button><input type="text" class="sub-line-in" maxlength="120" enterkeyhint="next" placeholder="พิมพ์ข้อความซับ"><button type="button" class="sub-line-un" data-line-undo tabindex="-1" hidden>' + D.icons.revert + '</button><button type="button" class="sub-line-lk" data-line-look></button>';
       $('.sub-line-t', li).textContent = fmtT(c.start);
       var inp = $('.sub-line-in', li);
       inp.value = c.text; inp.disabled = disabled; inp.readOnly = multi; inp.setAttribute('aria-label', 'ซับบรรทัดที่ ' + (i + 1));
@@ -763,22 +805,23 @@
     if (!fixNoteEl) return;
     var n = cues.filter(isFixed).length;
     fixNoteEl.hidden = !n || disabled;
-    fixNoteEl.textContent = 'แก้คำผิดให้แล้ว ' + n + ' บรรทัด · กด ↺ เพื่อใช้คำเดิม';
+    fixNoteEl.innerHTML = 'แก้คำผิดให้แล้ว ' + n + ' บรรทัด · กด <span class="sub-hint-ic">' + D.icons.revert + '</span> เพื่อใช้คำเดิม';
   }
-  // ปุ่มแบบท้ายบรรทัด: แบบหลัก = ✦ จางๆ · แบบของบรรทัดเอง = จุดสี + ชื่อแบบ
+  // ปุ่มหน้าตาท้ายบรรทัด: เหมือนทุกบรรทัด = ไอคอนจางๆ · ปรับเอง = จุดสี + ชื่อแบบ (หรือ "ปรับเอง")
   function lineLook(li, c) {
     var b = $('.sub-line-lk', li), ck = $('.sub-line-ck', li);
     if (!b) return;
-    var o = lookOf(c), own = !isMain(c);
-    b.classList.toggle('own', own);
+    var o = lookOf(c), own = !isMain(c), mine = own || custom(c);
+    b.classList.toggle('own', mine);
     b.disabled = disabled;
     b.textContent = '';
-    if (own && o) {
-      var dot = document.createElement('i'); dot.style.background = o.color; b.appendChild(dot);
-      var nm = document.createElement('span'); nm.textContent = o.title; b.appendChild(nm);
-    } else b.textContent = '✦';
-    b.setAttribute('aria-label', 'เปลี่ยนแบบบรรทัดนี้ (ตอนนี้: ' + (own && o ? o.title : 'แบบหลัก') + ')');
-    b.title = own && o ? o.title : 'เปลี่ยนแบบเฉพาะบรรทัดนี้';
+    if (mine) {
+      var dot = document.createElement('i'); dot.style.background = own && o ? o.color : 'var(--accent)'; b.appendChild(dot);
+      var nm = document.createElement('span'); nm.textContent = own && o ? o.title : 'ปรับเอง'; b.appendChild(nm);
+    } else b.innerHTML = D.icons.style;
+    var now = own && o ? o.title : mine ? 'ปรับเอง' : 'เหมือนทุกบรรทัด';
+    b.setAttribute('aria-label', 'ปรับหน้าตาบรรทัดนี้ (ตอนนี้: ' + now + ')');
+    b.title = 'ปรับหน้าตาเฉพาะบรรทัดนี้';
     var on = multi && multiSel.indexOf(c) >= 0;
     if (ck) ck.checked = on;
     li.classList.toggle('pk', on);
@@ -827,7 +870,7 @@
         togglePick(cues[i]);
         return;
       }
-      if (e.target.closest('[data-line-look]')) { select(i, true); peekCue(cues[i]); openSheet([cues[i]]); return; }
+      if (e.target.closest('[data-line-look]')) { styleLines([cues[i]]); return; }
       if (e.target.closest('[data-line-undo]')) {
         var u = cues[i];
         if (!isFixed(u)) return;
@@ -841,13 +884,13 @@
   }
 
   // ---------- แท็บ แก้คำ / หน้าตาซับ ----------
+  function showTab(k) {
+    $$('[data-sub-tab]').forEach(function (x) { var on = x.getAttribute('data-sub-tab') === k; x.classList.toggle('active', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    $$('[data-sub-editor] [data-pane]').forEach(function (p) { p.hidden = p.getAttribute('data-pane') !== k; });
+    if (k === 'words') { tlSize(); drawWave(); }
+  }
   $$('[data-sub-tab]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var k = b.getAttribute('data-sub-tab');
-      $$('[data-sub-tab]').forEach(function (x) { var on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
-      $$('[data-sub-editor] [data-pane]').forEach(function (p) { p.hidden = p.getAttribute('data-pane') !== k; });
-      if (k === 'words') { tlSize(); drawWave(); }
-    });
+    b.addEventListener('click', function () { showTab(b.getAttribute('data-sub-tab')); });
   });
   function openEdit(i) {
     if (disabled || !cues[i]) return;
@@ -905,28 +948,168 @@
     var end = Math.min(nextStart, t + 2, D.duration);
     if (end - t < 0.3) { hist.stack.pop(); setErr('ตรงนี้มีซับอยู่แล้ว เลื่อนเส้นเวลาไปช่วงที่ว่าง แล้วกด + เพิ่ม อีกครั้ง'); return; }
     setErr('');
-    cues.splice(i, 0, { id: '', start: t, end: Math.round(end * 10) / 10, text: '', w: null, p: null });
+    cues.splice(i, 0, { id: '', start: t, end: Math.round(end * 10) / 10, text: '', w: null, p: null, s: null });
     renderList();
     openEdit(i);
   });
 
   saveState.addEventListener('click', function (e) { if (e.target.closest('[data-undo]')) undo(); });
 
-  // ---------- หน้าตา ----------
-  function setColor(name, val) {
-    style[name] = val.toLowerCase();
+  // ---------- หน้าตา: ปรับทุกบรรทัดพร้อมกัน หรือเฉพาะบรรทัดที่เลือก (เหมือนแอปตัดต่อ) ----------
+  //   ทุกบรรทัด: เปลี่ยนค่าไหน ทุกบรรทัดใช้ค่านั้นเหมือนกัน (ล้างค่าเฉพาะบรรทัดของค่านั้นทิ้ง)
+  //   เฉพาะบรรทัด: เก็บค่าไว้ที่บรรทัด (c.s / c.p) บรรทัดอื่นไม่เปลี่ยน
+  var scope = 'all', targets = [];
+  var scopeBox = $('[data-scope]'), scopeBar = $('[data-scope-bar]'), scopeName = $('[data-scope-name]'), scopeNote = $('[data-scope-note]');
+  function targetsNow() {
+    if (scope !== 'line') return [];
+    targets = targets.filter(function (c) { return cues.indexOf(c) >= 0; });
+    return targets;
+  }
+  function setScope(k, list) {
+    if (k === 'line') {
+      var l = (list || targets).filter(function (c) { return cues.indexOf(c) >= 0; });
+      if (!l.length) { var i = pick(); if (i >= 0) l = [cues[i]]; }
+      if (!l.length) k = 'all';
+      targets = l;
+    }
+    scope = k;
+    refreshPane(); restyle();
+  }
+  // ปรับหน้าตาบรรทัดเหล่านี้: เปิดแท็บหน้าตาซับ โหมดเฉพาะบรรทัด แล้วโชว์บรรทัดนั้นบนคลิป
+  function styleLines(list) {
+    if (disabled || !list.length) return;
+    if (multi) setMulti(false);
+    setScope('line', list);
+    var i = cues.indexOf(list[0]);
+    if (i >= 0) select(i, true);
+    peekCue(list[0]);
+    showTab('look');
+  }
+  var countCustom = function () { return cues.filter(function (c) { return custom(c) || !isMain(c); }).length; };
+  var short = function (t) { t = String(t || ''); return t.length > 22 ? t.slice(0, 21) + '…' : t; };
+  function refreshPane() {
+    if (!look) return;
+    var tg = targetsNow();
+    if (scope === 'line' && !tg.length) scope = 'all';
+    var first = tg[0] || null, e = eff(first);
+    $$('input[name="scope"]').forEach(function (r) { r.checked = r.value === scope; });
+    if (scopeBar) {
+      scopeBar.hidden = scope !== 'line';
+      var one = tg.length === 1;
+      $$('[data-scope-step]', scopeBar).forEach(function (b) { b.hidden = !one; });
+      if (scope === 'line') scopeName.textContent = one ? 'บรรทัด ' + (cues.indexOf(first) + 1) + ' · ' + short(first.text) : tg.length + ' บรรทัดที่เลือก';
+    }
+    if (scopeNote) {
+      scopeNote.innerHTML = '';
+      var n = countCustom();
+      if (scope === 'line') {
+        var mine = tg.some(function (c) { return custom(c) || !isMain(c); });
+        scopeNote.textContent = 'บรรทัดอื่นไม่เปลี่ยน';
+        if (mine) scopeNote.insertAdjacentHTML('beforeend', ' · <button type="button" class="linklike" data-scope-reset>ใช้แบบเดียวกับทุกบรรทัด</button>');
+      } else if (n) {
+        scopeNote.textContent = 'มี ' + n + ' บรรทัดที่ปรับเอง · ';
+        scopeNote.insertAdjacentHTML('beforeend', '<button type="button" class="linklike" data-scope-reset>ทำให้เหมือนกันทั้งหมด</button>');
+      } else scopeNote.textContent = 'เปลี่ยนตรงนี้ = ทุกบรรทัดเหมือนกัน';
+    }
+    // ค่าของบรรทัดแรกที่เลือก (หรือค่าของทุกบรรทัด)
+    var lk = lookOf(first);
+    $$('input[name="order"]', look).forEach(function (r) { r.checked = Boolean(lk) && r.getAttribute('data-slug') === lk.slug; });
+    $$('input[name="font"]', look).forEach(function (r) { r.checked = r.value === e.font; });
+    showFont();
+    sizeIn.value = e.size; showSize();
+    syncPosRadios();
+    setColor('fill', e.fill, true); setColor('stroke', e.stroke, true);
+    $$('input[name="outline"]', look).forEach(function (r) { r.checked = r.value === e.outline; });
+    var sh = $('input[name="shadow"]', look); if (sh) sh.checked = e.shadow;
+  }
+  // เปลี่ยนค่าหน้าตา 1 ค่า ตามขอบเขตที่เลือก
+  function applyProp(k, v) {
+    snapSoon();
+    var tg = targetsNow();
+    if (scope === 'line' && tg.length) {
+      tg.forEach(function (c) {
+        var s = c.s || {};
+        var same = k === 'pos' ? (v === style.position && isMain(c)) : (v === style[k]);
+        if (same) delete s[k]; else s[k] = v;
+        c.s = Object.keys(s).length ? s : null;
+      });
+    } else {
+      // ทุกบรรทัด: ค่าเดียวกันทั้งคลิป
+      if (k === 'pos') { style.position = v; style.looks = {}; } else style[k] = v;
+      var kk = k === 'pos' ? 'pos' : k;
+      cues.forEach(function (c) { if (c.s) { delete c.s[kk]; if (!Object.keys(c.s).length) c.s = null; } });
+    }
+    afterStyle();
+  }
+  function afterStyle() {
+    cues.forEach(function (c, i) { tlUpdate(i); });
+    refreshPane(); restyle(); measure(); dirty = true; draw(); changed();
+  }
+  // แบบ (แอนิเมชัน): ทุกบรรทัด = เปลี่ยนแบบหลัก และทุกบรรทัดใช้แบบนี้ · เฉพาะบรรทัด = แบบของบรรทัดนั้น
+  function applyLook(orderId) {
+    var o = D.owned.filter(function (x) { return x.id === orderId; })[0];
+    if (!o) return;
+    var tg = targetsNow();
+    if (scope === 'line' && tg.length) {
+      var m = mainLook(), p = m && o.slug === m.slug ? null : o.slug;
+      var after = looksUsed(cues.map(function (c) { return tg.indexOf(c) >= 0 ? { p: p } : c; }));
+      if (after.length > MAX_LOOKS) { setErr('ใช้แบบต่างกันได้ไม่เกิน ' + MAX_LOOKS + ' แบบในคลิปเดียว'); refreshPane(); return; }
+      snapSoon();
+      tg.forEach(function (c) { c.p = p; });
+      saveState.textContent = (tg.length > 1 ? tg.length + ' บรรทัด' : 'บรรทัดนี้') + ' ใช้แบบ "' + o.title + '"';
+    } else {
+      snapSoon();
+      switchMain(orderId);
+      cues.forEach(function (c) { c.p = null; });
+      style.looks = {};
+      saveState.textContent = 'ทุกบรรทัดใช้แบบ "' + o.title + '"';
+    }
+    setErr('');
+    useAdd([o.slug]);
+    lineLooks();
+    afterStyle();
+    if (tg[0]) peekCue(tg[0]);
+  }
+  // ล้างค่าเฉพาะบรรทัด: บรรทัดที่เลือก (หรือทั้งคลิป) กลับมาเหมือนทุกบรรทัด
+  function resetCustom() {
+    var tg = scope === 'line' ? targetsNow() : cues;
+    if (!tg.some(function (c) { return custom(c) || c.p; })) return;
+    snap();
+    tg.forEach(function (c) { c.s = null; c.p = null; });
+    if (scope !== 'line') style.looks = {};
+    lineLooks();
+    afterStyle();
+    saveState.textContent = scope === 'line' ? 'กลับมาเหมือนทุกบรรทัดแล้ว' : 'ทุกบรรทัดเหมือนกันแล้ว';
+  }
+  function lineLooks() { if (!linesEl) return; cues.forEach(function (c, i) { var li = linesEl.children[i]; if (li && li.classList.contains('sub-line')) lineLook(li, c); }); }
+  if (scopeBox) scopeBox.addEventListener('click', function (e) {
+    if (e.target.closest('[data-scope-reset]')) { resetCustom(); return; }
+    var st = e.target.closest('[data-scope-step]');
+    if (st && targets[0]) {
+      var i = clamp(cues.indexOf(targets[0]) + Number(st.getAttribute('data-scope-step')), 0, cues.length - 1);
+      targets = [cues[i]]; select(i); peekCue(cues[i]); refreshPane(); restyle();
+    }
+  });
+  if (scopeBox) scopeBox.addEventListener('change', function (e) {
+    if (e.target.name === 'scope') setScope(e.target.value, e.target.value === 'line' && sel >= 0 && cues[sel] ? [cues[sel]] : null);
+  });
+
+  function setColor(name, val, quiet) {
+    val = String(val || '').toLowerCase();
     var input = $('input[type="color"][name="' + name + '"]', look);
     if (input) input.value = val;
-    $$('[data-swatch="' + name + '"]', look).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-color') === style[name]); });
+    $$('[data-swatch="' + name + '"]', look).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-color') === val); });
+    if (!quiet) applyProp(name, val);
   }
   var sizeIn = $('[data-size]', look), sizeOut = $('[data-size-out]', look);
   function showSize() {
-    sizeOut.textContent = style.size + '%';
-    $$('[data-size-q]', look).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-size-q') === String(style.size)); });
+    var v = String(sizeIn.value);
+    sizeOut.textContent = v + '%';
+    $$('[data-size-q]', look).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-size-q') === v); });
   }
   var fontPick = $('[data-font-pick]', look), fontCur = $('[data-font-cur]', look), fontList = $('[data-font-list]', look), fontName = $('[data-font-cur-name]', look);
   function showFont() {
-    var f = fontOf();
+    var f = fontOf(targetsNow()[0] || null);
     fontName.textContent = f.label;
     fontName.style.fontFamily = "'tt-" + f.id + "'"; fontName.style.fontWeight = f.weight || 700;
   }
@@ -939,42 +1122,39 @@
   fontList.addEventListener('keydown', function (e) { if (e.key === 'Escape') { fontOpen(false); fontCur.focus(); } });
   look.addEventListener('click', function (e) {
     var q = e.target.closest('[data-size-q]');
-    if (q) { style.size = q.getAttribute('data-size-q'); sizeIn.value = style.size; showSize(); restyle(); changed(); return; }
+    if (q) { sizeIn.value = q.getAttribute('data-size-q'); showSize(); applyProp('size', String(sizeIn.value)); return; }
     if (e.target.closest('.font-opt input')) setTimeout(function () { fontOpen(false); }, 120);
     var sw = e.target.closest('[data-swatch]');
-    if (!sw) return;
-    setColor(sw.getAttribute('data-swatch'), sw.getAttribute('data-color'));
-    restyle(); changed();
+    if (sw) setColor(sw.getAttribute('data-swatch'), sw.getAttribute('data-color'));
   });
   look.addEventListener('input', function (e) {
     var t = e.target;
     if (t.name === 'fill' || t.name === 'stroke') setColor(t.name, t.value);
-    else if (t.name === 'shadow') style.shadow = t.checked;
-    else if (t.name === 'font') { style.font = t.value; showFont(); }
-    else if (t.name === 'size') { style.size = String(t.value); showSize(); }
-    else if (t.name === 'order') { switchMain(t.value); useAdd([(mainLook() || {}).slug]); renderList(); }
-    else if (t.name === 'outline' || t.name === 'position') style[t.name] = t.value;
-    else return;
-    restyle(); changed();
+    else if (t.name === 'shadow') applyProp('shadow', t.checked);
+    else if (t.name === 'font') applyProp('font', t.value);
+    else if (t.name === 'size') { showSize(); applyProp('size', String(t.value)); }
+    else if (t.name === 'order') applyLook(t.value);
+    else if (t.name === 'outline') applyProp('outline', t.value);
+    else if (t.name === 'position') applyProp('pos', t.value);
   });
 
   // ---------- เปลี่ยนแบบหลัก: แบบเดิมที่บางบรรทัดเลือกไว้เองยังอยู่ที่ตำแหน่งเดิม ----------
   function syncPosRadios() {
-    $$('input[name="position"]', look).forEach(function (r) { r.checked = r.value === style.position; });
+    var p = posOf(targetsNow()[0] || null);
+    $$('input[name="position"]', look).forEach(function (r) { r.checked = r.value === p; });
   }
   function switchMain(orderId) {
     var old = mainLook(), nu = D.owned.filter(function (x) { return x.id === orderId; })[0];
     if (!nu) return;
     if (old && old.slug !== nu.slug) {
       if (cues.some(function (c) { return c.p === old.slug; })) style.looks[old.slug] = style.position;
-      if (style.looks[nu.slug]) { style.position = style.looks[nu.slug]; syncPosRadios(); }
+      if (style.looks[nu.slug]) style.position = style.looks[nu.slug];
       delete style.looks[nu.slug];
     }
     style.order = orderId;
-    measure();
   }
 
-  // ---------- แบบของแต่ละบรรทัด: เลือกทีละบรรทัด หรือหลายบรรทัดพร้อมกัน ----------
+  // ---------- เลือกหลายบรรทัด แล้วปรับหน้าตาพร้อมกัน ----------
   var multi = false, multiSel = [];
   var multiBtn = $('[data-multi]'), multiBar = $('[data-multi-bar]');
   function multiRefresh() {
@@ -1008,10 +1188,10 @@
       cues.forEach(function (c, i) { lineUpdate(i); tlUpdate(i); });
       multiRefresh(); return;
     }
-    if (e.target.closest('[data-multi-look]') && multiSel.length) openSheet(multiSel.slice());
+    if (e.target.closest('[data-multi-look]') && multiSel.length) styleLines(multiSel.slice());
   });
 
-  // ไปที่บรรทัดนั้นตอนแสดงเต็ม ให้เห็นแบบบนคลิปทันที
+  // ไปที่บรรทัดนั้นตอนแสดงเต็ม ให้เห็นหน้าตาบนคลิปทันที
   function peekCue(c) {
     if (!c) return;
     if (!video.paused) video.pause();
@@ -1019,95 +1199,14 @@
     seek(Math.max(c.start, Math.min(c.start + T.tm.settle + 0.2, c.end - 0.05)));
   }
 
-  var sheet = $('[data-look-sheet]'), sheetBody = $('[data-look-body]'), sheetH = $('[data-look-h]');
-  var sheetFor = [], sheetBack = null;
-  function lookCard(o, on, extra) {
-    return '<button type="button" class="look-card' + (on ? ' on' : '') + '" data-look-pick="' + o.slug + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
-      '<img src="/previews/' + encodeURIComponent(o.slug) + '_vertical.jpg" alt="" loading="lazy" width="54" height="96"><span></span>' + (extra || '') + '</button>';
-  }
-  function openSheet(list) {
-    if (disabled || !sheet || !list.length) return;
-    sheetFor = list;
-    var m = mainLook();
-    var same = list.every(function (c) { return (c.p || null) === (list[0].p || null); }) ? (list[0].p || null) : undefined;
-    var allMain = list.every(function (c) { return !c.p; });
-    sheetH.textContent = list.length > 1 ? 'แบบของ ' + list.length + ' บรรทัด' : 'แบบของบรรทัดนี้';
-    var slugs = D.owned.map(function (o) { return o.slug; });
-    var top = topUsed(slugs, 4);
-    var html = '<button type="button" class="look-main' + (allMain ? ' on' : '') + '" data-look-pick="" aria-pressed="' + (allMain ? 'true' : 'false') + '"><b>ใช้แบบหลัก</b><span class="muted small"></span></button>';
-    if (top.length) html += '<p class="look-h">ใช้บ่อย</p><div class="look-grid">' + top.map(function (k) { return lookCard(bySlug[k], same === k); }).join('') + '</div>';
-    html += '<p class="look-h">' + (top.length ? 'ทั้งหมด' : 'เลือกแบบ') + '</p><div class="look-grid">' + D.owned.map(function (o) { return lookCard(o, same === o.slug); }).join('') + '</div>';
-    if (list.length === 1 && cues.length > 1) html += '<button type="button" class="linklike look-more" data-look-multi>ใช้กับหลายบรรทัด…</button>';
-    sheetBody.innerHTML = html;
-    // ชื่อแบบใส่เป็นข้อความ (ไม่ผ่าน innerHTML)
-    $$('.look-card', sheetBody).forEach(function (b) {
-      $('span', b).textContent = bySlug[b.getAttribute('data-look-pick')].title;
-      var im = $('img', b), done = function () { im.classList.add('loaded'); }; // รูป lazy ของหน้า ต้องมี .loaded ถึงจะแสดง
-      if (im.complete) done(); else { im.addEventListener('load', done); im.addEventListener('error', done); }
-    });
-    $('.look-main .muted', sheetBody).textContent = m ? m.title : '';
-    sheetBack = document.activeElement;
-    sheet.hidden = false;
-    document.documentElement.classList.add('look-open');
-    var f = $('.look-card.on, .look-main.on', sheetBody) || $('.look-main', sheetBody);
-    if (f) f.focus({ preventScroll: true });
-    if (f && f.scrollIntoView) f.scrollIntoView({ block: 'nearest' });
-  }
-  function closeSheet() {
-    if (!sheet || sheet.hidden) return;
-    sheet.hidden = true;
-    document.documentElement.classList.remove('look-open');
-    sheetFor = [];
-    if (sheetBack && sheetBack.focus && document.contains(sheetBack)) sheetBack.focus({ preventScroll: true });
-  }
-  function applyLook(slug) {
-    var list = sheetFor.filter(function (c) { return cues.indexOf(c) >= 0; });
-    if (!list.length) { closeSheet(); return; }
-    var p = slug && bySlug[slug] ? slug : null;
-    // จำกัดจำนวนแบบต่อคลิป (ร้านตรวจซ้ำอีกชั้น)
-    var after = looksUsed(cues.map(function (c) { return list.indexOf(c) >= 0 ? { p: p } : c; }));
-    if (after.length > MAX_LOOKS) { setErr('ใช้แบบต่างกันได้ไม่เกิน ' + MAX_LOOKS + ' แบบในคลิปเดียว'); closeSheet(); return; }
-    setErr('');
-    if (list.some(function (c) { return (c.p || null) !== p; })) {
-      snap();
-      list.forEach(function (c) { c.p = p; });
-      if (p) useAdd([p]);
-      changed();
-    }
-    closeSheet();
-    var one = list.length === 1 ? list[0] : null;
-    if (multi) setMulti(false); else renderList();
-    var o = p ? bySlug[p] : mainLook();
-    saveState.textContent = (list.length > 1 ? list.length + ' บรรทัด' : 'บรรทัดนี้') + ' ใช้แบบ "' + (o ? o.title : '') + '"';
-    var target = one || list[0];
-    var ti = cues.indexOf(target);
-    if (ti >= 0) { select(ti, true); peekCue(target); }
-  }
-  if (sheet) {
-    sheet.addEventListener('click', function (e) {
-      if (e.target === sheet || e.target.closest('[data-look-close]')) { closeSheet(); return; }
-      if (e.target.closest('[data-look-multi]')) { var c = sheetFor[0]; closeSheet(); setMulti(true, c); return; }
-      var b = e.target.closest('[data-look-pick]');
-      if (b) applyLook(b.getAttribute('data-look-pick'));
-    });
-    sheet.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(); return; }
-      if (e.key !== 'Tab') return;
-      // วนโฟกัสอยู่ในกล่อง
-      var f = $$('button', sheet).filter(function (x) { return !x.disabled && x.offsetParent !== null; });
-      if (!f.length) return;
-      var a = f[0], z = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
-    });
-  }
-  // แบบหลักในแท็บหน้าตาซับ: ใช้บ่อยขึ้นก่อน
-  frontUsed($('[data-main-chips]'), '.sub-chip');
+  // การ์ดแบบในแท็บหน้าตาซับ: ใช้บ่อยขึ้นก่อน พร้อมป้าย "ใช้บ่อย"
+  frontUsed($('[data-main-chips]'), '.sub-chip', function (it) { return $('span', it); });
 
   // ---------- บันทึกอัตโนมัติ / สร้างคลิป ----------
   var saveTimer = 0, saving = null, pending = false;
   function setErr(t) { errEl.textContent = t || ''; errEl.hidden = !t; }
   function changed() { pending = true; saveState.textContent = 'มีการแก้ไข…'; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
-  function payload() { return { style: style, cues: cues.map(function (c) { var o = { id: c.id, start: c.start, end: c.end, text: c.text }; if (c.p) o.p = c.p; return o; }) }; }
+  function payload() { return { style: style, cues: cues.map(function (c) { var o = { id: c.id, start: c.start, end: c.end, text: c.text }; if (c.p) o.p = c.p; if (c.s) o.s = c.s; return o; }) }; }
   function save(render) {
     clearTimeout(saveTimer);
     if (saving) return saving.then(function () { return save(render); });
@@ -1134,7 +1233,12 @@
       if (!pending && sentFor.length === cues.length && res.j.cues) {
         var same = res.j.cues.length === cues.length && res.j.cues.every(function (s, i) { return s.text === cues[i].text.trim(); });
         if (same) res.j.cues.forEach(function (s, i) { cues[i].id = s.id; cues[i].w = s.w; cues[i].start = s.start; cues[i].end = s.end; cues[i].o = s.o || null; });
-        else if (!edIn && !typingLine()) { cues = res.j.cues.map(function (c) { return { id: c.id, start: c.start, end: c.end, text: c.text, w: c.w, p: cleanP(c.p), o: c.o || null }; }); multiSel = []; renderList(); }
+        else if (!edIn && !typingLine()) {
+          var keep = targets.map(function (c) { return cues.indexOf(c); });
+          cues = res.j.cues.map(cueOf); multiSel = [];
+          targets = keep.map(function (i) { return cues[i]; }).filter(Boolean);
+          renderList(); refreshPane();
+        }
         fixNote();
       }
       if (!pending) saveState.textContent = 'บันทึกแล้ว';
@@ -1169,7 +1273,7 @@
   });
 
   renderList();
-  showSize(); showFont();
+  refreshPane();
   restyle();
   measure();
   draw();

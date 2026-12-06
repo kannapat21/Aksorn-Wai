@@ -15,6 +15,39 @@ const MAX_CUE_GRAPHEMES = 60;
 const MAX_CUES = 600;
 const MIN_CUE = 0.3; // บรรทัดสั้นสุด (วินาที)
 const MAX_LOOKS = 8; // แบบ (แอนิเมชัน) ต่างกันได้สูงสุดกี่แบบในคลิปเดียว รวมแบบหลัก
+const MAX_FONTS = 4; // ฟอนต์ต่างกันได้สูงสุดกี่ฟอนต์ในคลิปเดียว รวมฟอนต์หลัก
+const CUE_OUTLINES = ['none', 'thin', 'medium', 'thick'];
+
+/*
+ * หน้าตาเฉพาะบรรทัด (c.s) ตั้งทีละบรรทัดได้เหมือนแอปตัดต่อ ไม่มี = ใช้ค่าหลักของคลิป
+ *   { font, fill, stroke, outline, shadow, size, pos } ค่าที่ไม่ถูกต้องถูกตัดทิ้งเงียบๆ (ใช้ค่าหลักแทน)
+ *   fonts: id ฟอนต์ที่ลูกค้าใช้ได้ (ไม่ส่งมา = ไม่รับฟอนต์รายบรรทัด)
+ */
+function cleanCueStyle(raw, fonts) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const P = require('../public/subplan');
+  const s = {};
+  const hex = (v) => (/^#[0-9a-f]{6}$/.test(String(v || '').toLowerCase()) ? String(v).toLowerCase() : null);
+  if (raw.font !== undefined && raw.font !== null && raw.font !== '') {
+    const f = String(raw.font);
+    if (!(fonts && fonts.has(f))) return { error: 'ฟอนต์ที่เลือกไม่มีในฟอนต์ของคุณ' };
+    s.font = f;
+  }
+  if (hex(raw.fill)) s.fill = hex(raw.fill);
+  if (hex(raw.stroke)) s.stroke = hex(raw.stroke);
+  if (CUE_OUTLINES.includes(raw.outline)) s.outline = raw.outline;
+  if (raw.shadow === true || raw.shadow === false || raw.shadow === 1 || raw.shadow === 0) s.shadow = raw.shadow ? 1 : 0;
+  if (raw.size !== undefined && raw.size !== null) {
+    const n = Math.round(Number(raw.size));
+    if (Number.isFinite(n) && n >= P.SIZE_MIN && n <= P.SIZE_MAX) s.size = String(n);
+  }
+  if (raw.pos !== undefined && raw.pos !== null) {
+    const v = String(raw.pos);
+    if (['top', 'middle', 'bottom'].includes(v)) s.pos = v;
+    else if (P.posPct(v) !== null) s.pos = String(P.posPct(v));
+  }
+  return Object.keys(s).length ? { s } : null;
+}
 
 const segG = () => new Intl.Segmenter('th', { granularity: 'grapheme' });
 const segW = () => new Intl.Segmenter('th', { granularity: 'word' });
@@ -274,7 +307,7 @@ function spreadWords(text, dur) {
  *   styles: slug ของแบบที่ลูกค้ามีในคลัง (บรรทัดที่เลือกแบบเอง p = slug · ไม่มี p = ใช้แบบหลักของคลิป)
  *   main: slug ของแบบหลัก (นับรวมในจำนวนแบบสูงสุด)
  */
-function validateCues(input, { duration, prev = [], styles = null, main = null }) {
+function validateCues(input, { duration, prev = [], styles = null, main = null, fonts = null, mainFont = null }) {
   if (!Array.isArray(input)) return { error: 'ข้อมูลซับไม่ถูกต้อง' };
   if (input.length > MAX_CUES) return { error: `ซับมีได้ไม่เกิน ${MAX_CUES} บรรทัด` };
   const byId = new Map(prev.map((c) => [c.id, c]));
@@ -294,7 +327,9 @@ function validateCues(input, { duration, prev = [], styles = null, main = null }
     const id = /^[a-f0-9]{10}$/.test(String(r.id || '')) ? String(r.id) : newId();
     let p = r.p === undefined || r.p === null || r.p === '' ? null : String(r.p);
     if (p !== null && !(styles && styles.has(p))) return { error: `บรรทัดที่ ${i + 1}: แบบที่เลือกไม่มีในคลังของคุณ` };
-    rows.push({ id, start, end, text, n: i + 1, p });
+    const cs = cleanCueStyle(r.s, fonts);
+    if (cs && cs.error) return { error: `บรรทัดที่ ${i + 1}: ${cs.error}` };
+    rows.push({ id, start, end, text, n: i + 1, p, s: cs ? cs.s : null });
   }
   rows.sort((a, b) => a.start - b.start || a.end - b.end);
   for (let i = 0; i < rows.length - 1; i++) {
@@ -307,7 +342,9 @@ function validateCues(input, { duration, prev = [], styles = null, main = null }
   }
   const looks = new Set(rows.map((r) => r.p || main || '').filter(Boolean));
   if (looks.size > MAX_LOOKS) return { error: `ใช้แบบต่างกันได้ไม่เกิน ${MAX_LOOKS} แบบในคลิปเดียว` };
-  const cues = rows.map(({ id, start, end, text, p }) => {
+  const fontsUsed = new Set(rows.map((r) => (r.s && r.s.font) || mainFont || '').filter(Boolean));
+  if (fontsUsed.size > MAX_FONTS) return { error: `ใช้ฟอนต์ต่างกันได้ไม่เกิน ${MAX_FONTS} ฟอนต์ในคลิปเดียว` };
+  const cues = rows.map(({ id, start, end, text, p, s }) => {
     const old = byId.get(id);
     let w;
     if (old && old.text === text && Array.isArray(old.w)) {
@@ -318,6 +355,7 @@ function validateCues(input, { duration, prev = [], styles = null, main = null }
       w = spreadWords(text, end - start);
     }
     const out = p ? { id, start, end, text, w, p } : { id, start, end, text, w };
+    if (s) out.s = s;
     // ข้อความเดิมก่อนแก้คำผิด: เก็บต่อจากซับเดิม (ไม่เชื่อค่าจากเบราว์เซอร์) · ลูกค้าใช้คำเดิมแล้ว = ไม่ต้องเก็บ
     if (old && typeof old.o === 'string' && old.o && old.o !== text) out.o = old.o;
     return out;
@@ -337,4 +375,4 @@ function toSrt(cues) {
   return cues.map((c, i) => `${i + 1}\r\n${srtTime(c.start)} --> ${srtTime(c.end)}\r\n${c.text}\r\n`).join('\r\n');
 }
 
-module.exports = { isSystemText, MAX_LOOKS, dropFillers, dropFillerTokens, FILLER_RE, buildCues, tokensFromWords, validateCues, spreadWords, toSrt, srtTime, maxCharsFor, cleanText, ALLOWED_RE, MAX_CUE_GRAPHEMES, MAX_CUES, graphemes };
+module.exports = { isSystemText, MAX_LOOKS, MAX_FONTS, cleanCueStyle, dropFillers, dropFillerTokens, FILLER_RE, buildCues, tokensFromWords, validateCues, spreadWords, toSrt, srtTime, maxCharsFor, cleanText, ALLOWED_RE, MAX_CUE_GRAPHEMES, MAX_CUES, graphemes };

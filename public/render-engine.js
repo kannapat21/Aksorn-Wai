@@ -639,19 +639,27 @@ export async function burnSubtitles(file, spec, onProgress = () => {}, opts = {}
   const eta = etaTracker();
   const M = await mediabunny();
   let { w, h } = spec.out;
-  let L = spec.layout;
   let vp = await videoPlan(file, w, h);
   // 4K ที่เครื่องนี้เข้ารหัสไม่ไหว → ย่อเหลือด้านยาว 1920 (คำนวณตำแหน่งซับใหม่ให้ตรง)
   if (!(await M.canEncodeVideo('avc', { width: w, height: h, bitrate: vp.bitrate })) && Math.max(w, h) > PLAN.MAX_SIDE) {
     ({ w, h } = PLAN.outSize(w, h, PLAN.MAX_SIDE));
-    L = PLAN.layoutFor(w, h, { size: spec.size, position: spec.position });
     vp = await videoPlan(file, w, h);
   }
   if (!(await M.canEncodeVideo('avc', { width: w, height: h, bitrate: vp.bitrate }))) throw new Error('เบราว์เซอร์นี้สร้างวิดีโอ MP4 ไม่ได้ ลองเปิดด้วย Chrome หรือ Safari รุ่นใหม่');
   const plan = PLAN.planFrames(spec.cues, { duration: spec.duration, motion: spec.motion, TT });
-  // แต่ละบรรทัดวางคนละตำแหน่งได้ (คนละแบบ) · ความสูงแถบเท่ากันทุกบรรทัด
-  const yOf = spec.cues.map((c) => (c.pos ? PLAN.cueLayout(w, h, c, { size: spec.size, position: spec.position }).y : L.y));
-  const painter = plan.shots.length ? await Painter.create(w, L.band, spec.font) : null;
+  // แต่ละบรรทัดวางคนละตำแหน่ง/คนละขนาดได้ · ความสูงแถบเท่ากันทุกบรรทัด (เท่าบรรทัดที่ตัวใหญ่สุด)
+  const bandH = PLAN.maxBand(w, h, spec.cues, { size: spec.size });
+  const lays = spec.cues.map((c) => PLAN.cueLayout(w, h, c, { size: spec.size, position: spec.position, band: bandH }));
+  const yOf = lays.map((x) => x.y);
+  // ฟอนต์ของแต่ละบรรทัด: วาดด้วยตัววาดของฟอนต์นั้น (สร้างเฉพาะฟอนต์ที่ใช้จริง)
+  const fontOfCue = (c) => (c.font && spec.fonts && spec.fonts[c.font]) || spec.font;
+  const painters = new Map();
+  if (plan.shots.length) {
+    for (const c of spec.cues) {
+      const f = fontOfCue(c);
+      if (!painters.has(f)) painters.set(f, await Painter.create(w, bandH, f));
+    }
+  }
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext('2d');
   let cur = -1;
@@ -659,16 +667,18 @@ export async function burnSubtitles(file, spec, onProgress = () => {}, opts = {}
   async function band(idx) {
     if (cache.idx === idx) return cache.cv;
     const s = plan.shots[idx];
+    const c = spec.cues[s.cue];
+    const painter = painters.get(fontOfCue(c));
     if (s.cue !== cur) {
       cur = s.cue;
-      const c = spec.cues[cur];
       const words = s.motion === 'kinetic' ? (c.w || []).map((x) => x[0]) : null;
       const wordAt = s.timing.wordAt;
       if (words && wordAt && words.filter((x) => !/^\s+$/.test(x)).length !== wordAt.length) delete s.timing.wordAt;
       painter.setup({
         text: c.text, words: words && words.join('') === c.text ? words : null,
-        fill: spec.fill, stroke: spec.stroke, strokeRatio: spec.strokeRatio || 0, shadow: Boolean(spec.shadow),
-        motion: s.motion, fixedSize: L.fontPx, maxW: 0.92, maxH: 0.92,
+        fill: c.fill || spec.fill, stroke: c.stroke || spec.stroke, strokeRatio: c.sr !== undefined ? c.sr : (spec.strokeRatio || 0),
+        shadow: c.shadow !== undefined ? Boolean(c.shadow) : Boolean(spec.shadow),
+        motion: s.motion, fixedSize: lays[s.cue].fontPx, maxW: 0.92, maxH: 0.92,
       });
     }
     painter.setTime(s.t, s.timing, s.motion);
@@ -676,7 +686,7 @@ export async function burnSubtitles(file, spec, onProgress = () => {}, opts = {}
     return cache.cv;
   }
   try {
-    if (painter) await painter.ready(spec.cues.map((c) => c.text).join(' ').slice(0, 2000));
+    for (const [f, pt] of painters) await pt.ready(spec.cues.filter((c) => fontOfCue(c) === f).map((c) => c.text).join(' ').slice(0, 2000));
     const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
     const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
     const conv = await M.Conversion.init({
@@ -688,7 +698,7 @@ export async function burnSubtitles(file, spec, onProgress = () => {}, opts = {}
           ctx.drawImage(sample.toCanvasImageSource(), 0, 0, w, h);
           const f = Math.min(plan.total - 1, Math.max(0, Math.round(sample.timestamp * PLAN.FPS)));
           const idx = plan.frames[f];
-          if (idx !== null && painter) ctx.drawImage(await band(idx), 0, yOf[plan.shots[idx].cue]);
+          if (idx !== null && painters.size) ctx.drawImage(await band(idx), 0, yOf[plan.shots[idx].cue]);
           return canvas;
         },
       },
@@ -702,7 +712,7 @@ export async function burnSubtitles(file, spec, onProgress = () => {}, opts = {}
     onProgress(100, 'เสร็จแล้ว');
     return { blob: new Blob([output.target.buffer], { type: 'video/mp4' }), ms: Math.round(performance.now() - t0) };
   } finally {
-    if (painter) painter.dispose();
+    for (const pt of painters.values()) pt.dispose();
   }
 }
 

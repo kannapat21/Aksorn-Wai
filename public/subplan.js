@@ -41,6 +41,8 @@
     o = o || {};
     var fontPx = Math.round(Math.min(w, h) * SIZE_K.md * sizePct(o.size || 'md') / 100);
     var band = Math.min(h, Math.round((fontPx * 3.6) / 2) * 2);
+    // แต่ละบรรทัดขนาดไม่เท่ากันได้: แถบทุกบรรทัดสูงเท่าแถบของบรรทัดที่ใหญ่สุด (o.band) ตัวอักษรยังขนาดของตัวเอง
+    if (o.band && o.band > band) band = Math.min(h, o.band);
     var vertical = h > w;
     var py = posPct(o.position);
     var cy = py !== null ? h * py / 100 : h * (POS_Y[o.position] || POS_Y.bottom)[vertical ? 'v' : 'h'];
@@ -80,10 +82,18 @@
   }
 
   function motionOf(c, o) { return (c && c.m) || (o && o.motion) || 'pop'; }
-  // ตำแหน่งของบรรทัด (c.pos) ไม่มี = ตำแหน่งหลัก
-  function cueLayout(w, h, c, o) { return layoutFor(w, h, { size: o.size, position: c && c.pos ? c.pos : o.position }); }
+  // ตำแหน่ง (c.pos) และขนาด (c.size) ของบรรทัด ไม่มี = ค่าหลัก · o.band = ความสูงแถบร่วม (จาก maxBand)
+  function cueLayout(w, h, c, o) {
+    return layoutFor(w, h, { size: c && c.size ? c.size : o.size, position: c && c.pos ? c.pos : o.position, band: o.band });
+  }
+  // ความสูงแถบร่วมของทั้งคลิป = แถบของบรรทัดที่ตัวใหญ่สุด (ทุกบรรทัดวาดในแถบสูงเท่ากัน)
+  function maxBand(w, h, cues, o) {
+    var b = layoutFor(w, h, { size: o.size }).band;
+    (cues || []).forEach(function (c) { if (c && c.size) b = Math.max(b, layoutFor(w, h, { size: c.size }).band); });
+    return b;
+  }
 
-  var api = { motionOf: motionOf, cueLayout: cueLayout, FPS: FPS, MAX_SIDE: MAX_SIDE, MAX_SIDE_BROWSER: MAX_SIDE_BROWSER, SIZE_K: SIZE_K, SIZE_MIN: SIZE_MIN, SIZE_MAX: SIZE_MAX, sizePct: sizePct, POS_Y: POS_Y, posPct: posPct, POS_MIN: POS_MIN, POS_MAX: POS_MAX, outSize: outSize, layoutFor: layoutFor, planFrames: planFrames };
+  var api = { motionOf: motionOf, cueLayout: cueLayout, maxBand: maxBand, FPS: FPS, MAX_SIDE: MAX_SIDE, MAX_SIDE_BROWSER: MAX_SIDE_BROWSER, SIZE_K: SIZE_K, SIZE_MIN: SIZE_MIN, SIZE_MAX: SIZE_MAX, sizePct: sizePct, POS_Y: POS_Y, posPct: posPct, POS_MIN: POS_MIN, POS_MAX: POS_MAX, outSize: outSize, layoutFor: layoutFor, planFrames: planFrames };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   g.TTSubPlan = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

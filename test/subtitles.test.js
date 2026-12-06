@@ -647,6 +647,74 @@ test('หลายแบบในคลิปเดียว: แต่ละบ
   assert.deepEqual(P.cueLayout(1080, 1920, { pos: undefined }, { size: '100', position: 'bottom' }), P.layoutFor(1080, 1920, { size: '100', position: 'bottom' }));
 });
 
+test('หน้าตาเฉพาะบรรทัด: ตรวจค่า (สี/ขอบ/เงา/ขนาด/ตำแหน่ง/ฟอนต์) · ค่าผิดถูกตัดทิ้ง · ฟอนต์ต้องเป็นของลูกค้า · ไม่เกิน 4 ฟอนต์', () => {
+  const fonts = new Set(['kanit', 'prompt', 'mitr', 'sarabun', 'itim']);
+  const row = (i, s) => ({ start: i, end: i + 0.8, text: `บรรทัด ${i}`, s });
+  const ok = subcues.validateCues([
+    row(0, { fill: '#FFD400', stroke: 'red', outline: 'thick', shadow: true, size: '150', pos: '30', font: 'prompt', evil: '<x>' }),
+    row(1, { size: 999, pos: 'x', outline: 'huge' }),
+    row(2),
+  ], { duration: 10, fonts, mainFont: 'kanit' });
+  assert.equal(ok.error, undefined);
+  assert.deepEqual(ok.cues[0].s, { font: 'prompt', fill: '#ffd400', outline: 'thick', shadow: 1, size: '150', pos: '30' });
+  assert.ok(!('s' in ok.cues[1]) && !('s' in ok.cues[2]), 'ค่าผิดทั้งหมด / ไม่ได้ปรับ = ไม่มีช่อง s');
+  assert.match(subcues.validateCues([row(0, { font: 'u-someone-else' })], { duration: 10, fonts }).error, /บรรทัดที่ 1: ฟอนต์/);
+  const many = ['prompt', 'mitr', 'sarabun', 'itim'].map((f, i) => row(i + 1, { font: f })).concat([row(0)]);
+  assert.match(subcues.validateCues(many, { duration: 10, fonts, mainFont: 'kanit' }).error, /ไม่เกิน 4 ฟอนต์/, 'ฟอนต์หลัก + อีก 4 = 5');
+  assert.equal(subcues.validateCues(many.slice(1), { duration: 10, fonts, mainFont: 'kanit' }).error, undefined);
+  // สร้างคลิป: ค่าเฉพาะบรรทัดทับค่าหลักทีละค่า
+  const { renderCues } = require('../src/subtitles');
+  const job = { product_slug: 'main', position: 'bottom', font: 'kanit', fill: '#ffffff', stroke: '#111111', outline: 'medium', shadow: 0, size: '100' };
+  const out = renderCues(job, [{ id: 'a', start: 0, end: 1, text: 'ก', w: [] }, { id: 'b', start: 1, end: 2, text: 'ข', w: [], s: ok.cues[0].s }], () => 'pop');
+  assert.deepEqual([out[0].font, out[0].fill, out[0].sr, out[0].shadow, out[0].size, out[0].pos], ['kanit', '#ffffff', 0.05, false, '100', 'bottom']);
+  assert.deepEqual([out[1].font, out[1].fill, out[1].stroke, out[1].sr, out[1].shadow, out[1].size, out[1].pos], ['prompt', '#ffd400', '#111111', 0.08, true, '150', '30']);
+  // แถบสูงเท่าบรรทัดที่ใหญ่สุด · ตัวอักษรขนาดของตัวเอง
+  const P = require('../public/subplan');
+  const B = P.maxBand(1080, 1920, out, { size: '100' });
+  assert.equal(B, P.layoutFor(1080, 1920, { size: '150' }).band);
+  const la = P.cueLayout(1080, 1920, out[0], { size: '100', position: 'bottom', band: B });
+  const lb = P.cueLayout(1080, 1920, out[1], { size: '100', position: 'bottom', band: B });
+  assert.equal(la.band, lb.band);
+  assert.ok(lb.fontPx > la.fontPx * 1.4);
+  assert.equal(lb.y + lb.band / 2, 1920 * 0.3);
+});
+
+test('เรนเดอร์จริง: บรรทัดเดียวกันคนละฟอนต์ คนละขนาด คนละสี อยู่ถูกที่', async (t) => {
+  const tools = require('../render/tools');
+  const R = require('../render/subtitles');
+  if (!tools.checkRenderTools().ok) return t.skip('ไม่มี ffmpeg หรือ Chrome');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'subs-style-'));
+  try {
+    const src = path.join(dir, 'in.mp4');
+    require('child_process').execFileSync(tools.ffmpegPath(), ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x334455:s=720x1280:r=30:d=4',
+      '-f', 'lavfi', '-i', 'sine=f=300:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src]);
+    const info = await R.probe(src);
+    const fontDir = path.join(__dirname, '..', 'fonts');
+    const cues = [
+      { id: 'a', start: 0.1, end: 1.9, text: 'ขาวล่าง', w: null, m: 'pop', pos: 'bottom' },
+      { id: 'b', start: 2.0, end: 3.9, text: 'แดงใหญ่บน', w: null, m: 'pop', pos: '25', fill: '#ff0000', size: '160', font: 'other', sr: 0, shadow: false },
+    ];
+    await R.renderSubtitled({
+      src, outFile: path.join(dir, 'out.mp4'), cues, motion: 'pop', fill: '#ffffff', stroke: '#111111', strokeRatio: 0.05, shadow: false,
+      font: { file: path.join(fontDir, 'Kanit-Bold.ttf'), weight: 700 }, fonts: { other: { file: path.join(fontDir, 'Kanit-Regular.ttf'), weight: 400 } }, info, size: '100', position: 'bottom',
+    });
+    const P = require('../public/subplan');
+    const B = P.maxBand(720, 1280, cues, { size: '100' });
+    const low = P.cueLayout(720, 1280, cues[0], { size: '100', position: 'bottom', band: B });
+    const high = P.cueLayout(720, 1280, cues[1], { size: '100', position: 'bottom', band: B });
+    const px = (t2, L) => require('child_process').execFileSync(tools.ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-ss', String(t2), '-i', path.join(dir, 'out.mp4'), '-frames:v', '1',
+      '-vf', `crop=720:${L.band}:0:${L.y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 32e6 });
+    const count = (buf, fn) => { let n = 0; for (let i = 0; i < buf.length; i += 3) if (fn(buf[i], buf[i + 1], buf[i + 2])) n++; return n; };
+    const white = (r, g, b) => r > 200 && g > 200 && b > 200;
+    const red = (r, g, b) => r > 180 && g < 90 && b < 90;
+    assert.ok(count(px(1.2, low), white) > 400, 'วินาทีที่ 1: ซับขาวอยู่ล่าง');
+    const top = px(3.2, high);
+    assert.ok(count(top, red) > 1500, 'วินาทีที่ 3: ซับแดงตัวใหญ่อยู่บน');
+    assert.ok(count(top, white) < 50, 'บรรทัดแดงไม่ใช้สีหลัก');
+    assert.ok(count(px(3.2, low), red) < 50, 'วินาทีที่ 3: ด้านล่างว่าง');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('หลายแบบในคลิปเดียว: บันทึกแบบรายบรรทัด + ตำแหน่งของแต่ละแบบ → สร้างคลิปได้ท่าตรงตามบรรทัด', async () => {
   const c = await newUser('multi-look@example.com');
   const main = await claim(c, 'follow-now');
@@ -672,7 +740,7 @@ test('หลายแบบในคลิปเดียว: บันทึก
   const ed = await (await c.req(`/subtitles/${id}`)).text();
   assert.match(ed, /data-tl-look/);
   assert.match(ed, /data-multi /);
-  assert.match(ed, /data-look-sheet/);
+  assert.match(ed, /data-scope/);
   const data = JSON.parse(ed.split('id="sub-data">')[1].split('</script>')[0]);
   assert.equal(data.cues[1].p, 'stamp');
   assert.deepEqual(data.style.looks, { stamp: '25' });
@@ -760,56 +828,86 @@ test('หน้าแก้ซับในเบราว์เซอร์จ�
     await page.waitForSelector('.sub-line .sub-line-lk');
     const n = await page.$$eval('.sub-line', (l) => l.length);
     assert.ok(n >= 4);
-    // แบบหลักในแท็บหน้าตาซับ: ใช้บ่อยขึ้นก่อน
+    // ไม่มีอิโมจิ/สัญลักษณ์แทนไอคอนในหน้าแก้ซับ (ใช้ไอคอนวาดเอง)
+    const visible = await page.evaluate(() => document.querySelector('[data-sub-editor]').innerText);
+    assert.doesNotMatch(visible, /[←-⯿✀-➿\u{1F000}-\u{1FFFF}]/u, 'ไม่มีอิโมจิ/สัญลักษณ์ในปุ่ม');
+    assert.ok(await page.$('[data-tl-split] svg') && await page.$('[data-tl-del] svg') && await page.$('.sub-line-lk svg'));
+    // การ์ดแบบในแท็บหน้าตาซับ: ใช้บ่อยขึ้นก่อน มีภาพตัวอย่าง
     assert.equal(await page.getAttribute('[data-main-chips] .sub-chip:first-child input', 'data-slug'), 'zoom-in');
-    // บรรทัดที่ 2 → ปั๊มตรา
+    assert.ok(await page.$('[data-main-chips] .sub-chip:first-child img'));
+    // บรรทัดที่ 2 → เปิดหน้าตาเฉพาะบรรทัด → ปั๊มตรา + ตัวใหญ่ + สีเหลือง
     await page.click('.sub-line:nth-child(2) .sub-line-lk');
-    await page.waitForSelector('[data-look-sheet]:not([hidden])');
-    assert.equal(await page.textContent('[data-look-h]'), 'แบบของบรรทัดนี้');
-    assert.match(await page.textContent('[data-look-body]'), /ใช้บ่อย/);
-    await page.click('[data-look-body] .look-grid:last-of-type [data-look-pick="stamp"]');
-    assert.equal(await page.isHidden('[data-look-sheet]'), true);
+    await page.waitForSelector('[data-pane="look"]:not([hidden])');
+    assert.equal(await page.$eval('input[name=scope][value=line]', (x) => x.checked), true);
+    assert.match(await page.textContent('[data-scope-name]'), /^บรรทัด 2 · /);
+    await page.click('[data-main-chips] input[data-slug="stamp"] + span');
+    await page.click('[data-size-q="150"]');
+    await page.click('[data-swatch="fill"][data-color="#ffd400"]');
+    await page.click('[data-sub-tab=words]');
     assert.match(await page.textContent('.sub-line:nth-child(2) .sub-line-lk'), /ปั๊มตรา/);
     assert.equal(await page.$eval('[data-tl-cues] .sub-tl-cue:nth-child(2)', (b) => b.classList.contains('lk')), true, 'บล็อกบนไทม์ไลน์มีสีของแบบ');
-    // เลือกหลายบรรทัด (3 และ 4) → ซูมพุ่งเข้า
+    // บรรทัดที่ 3: ปรับเอง (เงา) โดยไม่เปลี่ยนแบบ → ป้าย "ปรับเอง"
+    await page.click('.sub-line:nth-child(3) .sub-line-lk');
+    await page.click('.sub-toggle .toggle-ui');
+    await page.click('[data-sub-tab=words]');
+    assert.match(await page.textContent('.sub-line:nth-child(3) .sub-line-lk'), /ปรับเอง/);
+    // เลือกหลายบรรทัด (4 และ 5) → ปรับหน้าตา → ซูมพุ่งเข้า
     await page.click('[data-multi]');
-    await page.click('.sub-line:nth-child(3)');
     await page.click('.sub-line:nth-child(4)');
+    await page.click('.sub-line:nth-child(5)');
     assert.equal(await page.textContent('[data-multi-n]'), 'เลือก 2 บรรทัด');
     await page.click('[data-multi-look]');
-    assert.equal(await page.textContent('[data-look-h]'), 'แบบของ 2 บรรทัด');
-    await page.click('[data-look-body] .look-grid:last-of-type [data-look-pick="zoom-in"]');
-    assert.equal(await page.isHidden('[data-multi-bar]'), true, 'เปลี่ยนแล้วออกจากโหมดเลือกหลายบรรทัด');
-    // ลากซับตอนแสดงบรรทัดแบบปั๊มตรา = ย้ายเฉพาะแบบนั้น
-    await page.click('.sub-line:nth-child(2) .sub-line-t');
+    assert.equal(await page.textContent('[data-scope-name]'), '2 บรรทัดที่เลือก');
+    await page.click('[data-main-chips] input[data-slug="zoom-in"] + span');
+    // ลากซับตอนแสดงบรรทัดที่เลือก = ย้ายเฉพาะบรรทัดนั้น
+    await page.click('[data-sub-tab=words]');
+    assert.equal(await page.isHidden('[data-multi-bar]'), true, 'ออกจากโหมดเลือกหลายบรรทัดแล้ว');
+    await page.click('.sub-line:nth-child(2) .sub-line-lk');
     await page.evaluate(() => { const b = document.querySelector('[data-band]'); b.focus(); });
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowUp');
-    assert.match(await page.textContent('[data-save-state]'), /ย้ายเฉพาะแบบ "ปั๊มตรา"/);
-    // รอบันทึกอัตโนมัติ
+    assert.match(await page.textContent('[data-save-state]'), /ย้ายเฉพาะบรรทัดนี้/);
     await page.waitForFunction(() => /บันทึกแล้ว/.test(document.querySelector('[data-save-state]').textContent), null, { timeout: 8000 });
     let saved = JSON.parse(jobOf(id).cues_json);
-    assert.deepEqual(saved.slice(0, 4).map((x) => x.p || null), [null, 'stamp', 'zoom-in', 'zoom-in']);
-    const looks = JSON.parse(jobOf(id).looks_json);
-    assert.ok(looks.stamp && !looks['zoom-in'], `ตำแหน่งเฉพาะแบบที่ลาก (${jobOf(id).looks_json})`);
+    assert.deepEqual(saved.slice(0, 5).map((x) => x.p || null), [null, 'stamp', null, 'zoom-in', 'zoom-in']);
+    assert.equal(saved[1].s.size, '150');
+    assert.equal(saved[1].s.fill, '#ffd400');
+    assert.ok(Number(saved[1].s.pos) > 0, `ตำแหน่งของบรรทัดเอง (${JSON.stringify(saved[1].s)})`);
+    assert.equal(saved[2].s.shadow, jobOf(id).shadow ? 0 : 1, 'เงาเฉพาะบรรทัด 3');
+    assert.ok(!saved[0].s && !saved[3].s, 'บรรทัดอื่นไม่เปลี่ยน');
     assert.equal(jobOf(id).position, 'bottom', 'ตำแหน่งหลักไม่ขยับ');
-    // แบ่งบรรทัดแบบเอง: ทั้งสองท่อนยังเป็นแบบเดิม · เลิกทำกลับได้
-    await page.click('[data-tl-undo]');
+    // ทุกบรรทัด: เปลี่ยนสี = ทุกบรรทัดเหมือนกัน (ล้างสีเฉพาะบรรทัด แต่ค่าอื่นยังอยู่)
+    await page.click('input[name=scope][value=all] + span');
+    assert.match(await page.textContent('[data-scope-note]'), /มี 4 บรรทัดที่ปรับเอง/);
+    await page.click('[data-swatch="fill"][data-color="#ffffff"]');
     await page.waitForFunction(() => /บันทึกแล้ว/.test(document.querySelector('[data-save-state]').textContent), null, { timeout: 8000 });
     saved = JSON.parse(jobOf(id).cues_json);
-    assert.deepEqual(saved.slice(0, 4).map((x) => x.p || null), [null, 'stamp', null, null], 'เลิกทำ = กลับเป็นแบบหลัก');
-    // กลับเป็นแบบหลักจากกล่อง
-    await page.click('.sub-line:nth-child(2) .sub-line-lk');
-    await page.click('[data-look-body] [data-look-pick=""]');
+    assert.ok(!saved[1].s.fill && saved[1].s.size === '150', 'สีกลับเป็นของทุกบรรทัด ขนาดเฉพาะบรรทัดยังอยู่');
+    assert.equal(jobOf(id).fill, '#ffffff');
+    // เลิกทำ = สีเฉพาะบรรทัดกลับมา
+    await page.click('[data-sub-tab=words]');
+    await page.click('[data-tl-undo]');
     await page.waitForFunction(() => /บันทึกแล้ว/.test(document.querySelector('[data-save-state]').textContent), null, { timeout: 8000 });
-    assert.ok(!JSON.parse(jobOf(id).cues_json).some((x) => x.p));
-    // มือถือ: กล่องเลือกแบบขึ้นจากด้านล่างเต็มกว้าง
+    assert.equal(JSON.parse(jobOf(id).cues_json)[1].s.fill, '#ffd400');
+    // ทำให้เหมือนกันทั้งหมด
+    await page.click('[data-sub-tab=look]');
+    await page.click('input[name=scope][value=all] + span');
+    await page.click('[data-scope-reset]');
+    await page.waitForFunction(() => /บันทึกแล้ว/.test(document.querySelector('[data-save-state]').textContent), null, { timeout: 8000 });
+    saved = JSON.parse(jobOf(id).cues_json);
+    assert.ok(!saved.some((x) => x.p || x.s), 'ทุกบรรทัดกลับมาเหมือนกัน');
+    // มือถือ: ปุ่มเครื่องมือไม่ล้นจอ
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + `/subtitles/${id}`);
+    await page.waitForSelector('.sub-line .sub-line-lk');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.click('.sub-line:nth-child(1) .sub-line-lk');
-    await page.waitForTimeout(400); // รอท่าเปิดกล่องจบ
-    const box = await page.$eval('.look-sheet-box', (b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.bottom)]; });
-    assert.deepEqual(box, [390, 844]);
-    await page.keyboard.press('Escape');
-    assert.equal(await page.isHidden('[data-look-sheet]'), true);
+    assert.equal(await page.isVisible('[data-scope-bar]'), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    // บรรทัดที่มีป้ายชื่อแบบยาวๆ ต้องไม่ดันรายการให้ล้นจอ
+    await page.click('[data-main-chips] input[data-slug="stamp"] + span');
+    await page.click('[data-sub-tab=words]');
+    assert.match(await page.textContent('.sub-line:nth-child(1) .sub-line-lk'), /ปั๊มตรา/);
+    assert.equal(await page.evaluate(() => Math.round(document.querySelector('.sub-lines').getBoundingClientRect().right)) <= 390, true, 'รายการบรรทัดไม่ล้นจอ');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

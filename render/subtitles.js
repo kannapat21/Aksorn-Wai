@@ -46,17 +46,29 @@ async function probe(file) {
 const planFrames = (cues, o) => PLAN.planFrames(cues, { ...o, TT });
 
 /*
- * opts: { browser?, src, outFile, cues, motion, fill, stroke, strokeRatio, shadow, font: { file, weight, mime },
+ * opts: { browser?, src, outFile, cues, motion, fill, stroke, strokeRatio, shadow, font: { file, weight, mime }, fonts?: { id: font },
  *         size: 'sm'|'md'|'lg', position: 'bottom'|'middle'|'top', info (จาก probe), onProgress(p, stage) }
  */
 async function renderSubtitled(opts) {
   const { src, outFile, cues, motion = 'pop', font, info } = opts;
   const onProgress = opts.onProgress || (() => {});
   const { w, h } = outSize(info.width, info.height);
-  const L = layoutFor(w, h, opts);
+  // แต่ละบรรทัดขนาดไม่เท่ากันได้: แถบทุกบรรทัดสูงเท่าแถบของบรรทัดที่ใหญ่สุด
+  const band = PLAN.maxBand(w, h, cues, opts);
+  const L = layoutFor(w, h, { ...opts, band });
   const plan = planFrames(cues, { duration: info.duration, motion });
   // แต่ละบรรทัดอยู่คนละตำแหน่งได้ (คนละแบบ): แยกลำดับภาพตามตำแหน่ง แล้ววางทับทีละชั้น (แถบสูงเท่ากันทุกบรรทัด)
-  const yOf = cues.map((c) => PLAN.cueLayout(w, h, c, opts).y);
+  const lays = cues.map((c) => PLAN.cueLayout(w, h, c, { size: opts.size, position: opts.position, band }));
+  const yOf = lays.map((x) => x.y);
+  // ฟอนต์ของแต่ละบรรทัด (c.font = id ใน opts.fonts) ไม่มี = ฟอนต์หลัก
+  const fontList = [font];
+  const famOf = cues.map((c) => {
+    const f = (c.font && opts.fonts && opts.fonts[c.font]) || font;
+    let k = fontList.indexOf(f);
+    if (k < 0) { fontList.push(f); k = fontList.length - 1; }
+    return k;
+  });
+  const family = (k) => (k ? `RenderFont${k}` : 'RenderFont');
   const ys = [...new Set(plan.shots.map((s) => yOf[s.cue]))];
   if (!ys.length) ys.push(L.y);
   const work = fs.mkdtempSync(path.join(opts.tmpDir || os.tmpdir(), 'subs-'));
@@ -75,16 +87,24 @@ async function renderSubtitled(opts) {
       const template = fs.readFileSync(path.join(__dirname, 'template.html'), 'utf8');
       const fontB64 = fs.readFileSync(font.file).toString('base64');
       const html = template.replace('__FONT_URL__', () => `data:${font.mime || 'font/ttf'};base64,${fontB64}`).replace('__MOTION_JS__', () => MOTION_JS);
-      const page = await browser.newPage({ viewport: { width: w, height: L.band }, deviceScaleFactor: 1 });
+      const page = await browser.newPage({ viewport: { width: w, height: band }, deviceScaleFactor: 1 });
       try {
         await page.setContent(html, { waitUntil: 'load' });
-        const allText = cues.map((c) => c.text).join(' ');
-        const ok = await page.evaluate(async ([t, wt]) => {
-          await document.fonts.load(`${wt} 100px "RenderFont"`, t);
-          await document.fonts.ready;
-          return document.fonts.check(`${wt} 100px "RenderFont"`, t);
-        }, [allText.slice(0, 2000), font.weight || 700]);
-        if (!ok) throw new Error('โหลดฟอนต์ไม่สำเร็จ');
+        // ฟอนต์อื่นๆ ที่บางบรรทัดเลือกไว้
+        for (let k = 1; k < fontList.length; k++) {
+          const f = fontList[k];
+          const b64 = fs.readFileSync(f.file).toString('base64');
+          await page.addStyleTag({ content: `@font-face{font-family:"${family(k)}";src:url("data:${f.mime || 'font/ttf'};base64,${b64}");font-weight:100 900;}` });
+        }
+        for (let k = 0; k < fontList.length; k++) {
+          const t = cues.filter((c, i) => famOf[i] === k).map((c) => c.text).join(' ') || 'ก';
+          const ok = await page.evaluate(async ([fam, t2, wt]) => {
+            await document.fonts.load(`${wt} 100px "${fam}"`, t2);
+            await document.fonts.ready;
+            return document.fonts.check(`${wt} 100px "${fam}"`, t2);
+          }, [family(k), t.slice(0, 2000), fontList[k].weight || 700]);
+          if (!ok) throw new Error('โหลดฟอนต์ไม่สำเร็จ');
+        }
         await page.evaluate(() => { document.body.style.background = 'transparent'; });
         await page.screenshot({ path: blank, omitBackground: true, type: 'png' }); // ยังไม่ setup = ว่าง
         let cur = -1;
@@ -97,10 +117,12 @@ async function renderSubtitled(opts) {
             const wordAt = s.timing.wordAt;
             // จำนวนคำต้องตรงกับเวลา ไม่งั้นใช้ท่าเด้งตามลำดับปกติ
             if (words && wordAt && words.filter((x) => !/^\s+$/.test(x)).length !== wordAt.length) delete s.timing.wordAt;
+            const f = fontList[famOf[cur]];
             await page.evaluate((o) => window.setup(o), {
-              text: c.text, words: words && words.join('') === c.text ? words : null,
-              fill: opts.fill, stroke: opts.stroke, strokeRatio: opts.strokeRatio || 0, shadow: Boolean(opts.shadow),
-              weight: font.weight || 700, motion: s.motion, fixedSize: L.fontPx, maxW: 0.92, maxH: 0.92,
+              text: c.text, words: words && words.join('') === c.text ? words : null, fontFamily: family(famOf[cur]),
+              fill: c.fill || opts.fill, stroke: c.stroke || opts.stroke, strokeRatio: c.sr !== undefined ? c.sr : (opts.strokeRatio || 0),
+              shadow: c.shadow !== undefined ? Boolean(c.shadow) : Boolean(opts.shadow),
+              weight: f.weight || 700, motion: s.motion, fixedSize: lays[cur].fontPx, maxW: 0.92, maxH: 0.92,
             });
           }
           await page.evaluate(([tt, tm, mo]) => window.setTime(tt, tm, mo), [s.t, s.timing, s.motion]);
@@ -112,7 +134,7 @@ async function renderSubtitled(opts) {
       }
     } else {
       // ไม่มีซับเลย: แถบว่าง (PNG โปร่งใส 2x2 ขยายด้วย ffmpeg ไม่ได้ จึงสร้างด้วย ffmpeg ตรงๆ)
-      await run(tools.ffmpegPath(), ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black@0.0:s=${w}x${L.band},format=rgba`, '-frames:v', '1', blank]);
+      await run(tools.ffmpegPath(), ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black@0.0:s=${w}x${band},format=rgba`, '-frames:v', '1', blank]);
     }
     // 2) ลำดับเฟรมเต็มความยาวคลิป ด้วย hard link (ตำแหน่งละ 1 ชุด · ปกติมีชุดเดียว)
     const seqs = ys.map((y, k) => {

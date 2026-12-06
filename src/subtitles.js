@@ -316,12 +316,20 @@ function createSubtitles({ db, cfg, log, now, transcriber, renderer, toolsOk, re
 
   async function burn(job, onProgress) {
     const cues = cuesOf(job);
+    // ฟอนต์ของแต่ละบรรทัด (บรรทัดที่ไม่ได้เลือกเอง = ฟอนต์หลัก)
     const font = resolveFont(job);
-    if (font.user && font.chars) {
-      const missing = [...new Set(Array.from(cues.map((c) => c.text).join('').replace(/\s/g, '')).filter((ch) => !font.chars.includes(ch)))];
+    const fonts = { [job.font]: font };
+    for (const c of cues) {
+      if (!(c.s && c.s.font) || c.s.font in fonts) continue;
+      try { fonts[c.s.font] = resolveFont({ ...job, font: c.s.font }); } catch { fonts[c.s.font] = font; } // ฟอนต์ที่ลบไปแล้ว → ฟอนต์หลัก
+    }
+    for (const [id, f] of Object.entries(fonts)) {
+      if (!(f.user && f.chars)) continue;
+      const text = cues.filter((c) => ((c.s && c.s.font) || job.font) === id).map((c) => c.text).join('');
+      const missing = [...new Set(Array.from(text.replace(/\s/g, '')).filter((ch) => !f.chars.includes(ch)))];
       if (missing.length) {
         const e = new Error('font missing chars');
-        e.userMessage = `ฟอนต์ "${font.label}" ไม่มีตัวอักษร: ${missing.slice(0, 12).join(' ')} เลือกฟอนต์อื่นแล้วสร้างใหม่`;
+        e.userMessage = `ฟอนต์ "${f.label}" ไม่มีตัวอักษร: ${missing.slice(0, 12).join(' ')} เลือกฟอนต์อื่นแล้วสร้างใหม่`;
         throw e;
       }
     }
@@ -330,7 +338,7 @@ function createSubtitles({ db, cfg, log, now, transcriber, renderer, toolsOk, re
     const r = await renderer.render({
       src: srcOf(job), outFile: outOf(job), cues: renderCues(job, cues, motionOf), motion: motionOf(job.product_slug) || 'pop',
       fill: job.fill, stroke: job.stroke, strokeRatio: OUTLINES[job.outline] || 0, shadow: Boolean(job.shadow),
-      font, size: job.size, position: job.position, tmpDir: dirOf(job.id),
+      font, fonts, size: job.size, position: job.position, tmpDir: dirOf(job.id),
       info: { width: job.width, height: job.height, duration: job.duration, hdr: Boolean(job.hdr) },
       onProgress,
     });
@@ -356,8 +364,8 @@ function createSubtitles({ db, cfg, log, now, transcriber, renderer, toolsOk, re
     }
   }
 
-  function saveCues(job, input, { styles } = {}) {
-    const r = cuesLib.validateCues(input, { duration: job.duration, prev: cuesOf(job), styles: new Set(styles || []), main: job.product_slug });
+  function saveCues(job, input, { styles, fonts } = {}) {
+    const r = cuesLib.validateCues(input, { duration: job.duration, prev: cuesOf(job), styles: new Set(styles || []), main: job.product_slug, fonts: new Set(fonts || []), mainFont: job.font });
     if (r.error) return r;
     q.saveCues.run(JSON.stringify(r.cues), now(), job.id);
     return r;
@@ -459,17 +467,24 @@ function looksOf(job) {
 }
 
 /*
- * บรรทัดซับสำหรับสร้างคลิป: ใส่ท่า (m) และตำแหน่ง (pos) ของแต่ละบรรทัดไว้เลย
- * ทั้งเครื่องร้านและเบราว์เซอร์ลูกค้าใช้ค่าชุดนี้ ไม่ต้องรู้เรื่องแบบหลัก/แบบรอง
+ * บรรทัดซับสำหรับสร้างคลิป: ใส่ท่า (m) ตำแหน่ง (pos) และหน้าตาของแต่ละบรรทัดไว้เลย
+ * ทั้งเครื่องร้านและเบราว์เซอร์ลูกค้าใช้ค่าชุดนี้ ไม่ต้องรู้เรื่องแบบหลัก/แบบรอง/ค่าเฉพาะบรรทัด
  *   บรรทัดที่ไม่ได้เลือกแบบ หรือแบบไม่มีแล้ว → ท่าและตำแหน่งของแบบหลัก
+ *   หน้าตาเฉพาะบรรทัด (c.s) ทับค่าหลักทีละค่า: font fill stroke sr (ความหนาขอบ) shadow size pos
  */
 function renderCues(job, cues, motionOf) {
   const looks = looksOf(job);
   const mainMotion = motionOf(job.product_slug) || 'pop';
   return cues.map((c) => {
     const own = c.p && c.p !== job.product_slug ? motionOf(c.p) : null;
-    const out = { id: c.id, start: c.start, end: c.end, text: c.text, w: c.w, m: own || mainMotion, pos: job.position };
+    const s = c.s || {};
+    const out = {
+      id: c.id, start: c.start, end: c.end, text: c.text, w: c.w, m: own || mainMotion, pos: job.position,
+      font: s.font || job.font, fill: s.fill || job.fill, stroke: s.stroke || job.stroke,
+      sr: OUTLINES[s.outline || job.outline] || 0, shadow: s.shadow === undefined ? Boolean(job.shadow) : Boolean(s.shadow), size: s.size || job.size,
+    };
     if (own && looks[c.p]) out.pos = posValue(looks[c.p]) || job.position;
+    if (s.pos) out.pos = posValue(s.pos) || out.pos;
     return out;
   });
 }
