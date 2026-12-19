@@ -147,6 +147,16 @@
     return b;
   }
 
+  // สีขอบมีสีสัน (ไม่ใช่ดำ/ขาว/เทา) → ใช้เป็นสีชิ้นส่วน · ไม่งั้นใช้สีตั้งต้นของท่า
+  function colorful(hex) { var c = hexRgb(hex); return Math.max.apply(null, c) - Math.min.apply(null, c) > 60; }
+  function accent(o, def) { return colorful(o.stroke) ? o.stroke : def; }
+  // ความคืบหน้าของท่าออก 0..1 (หายสนิทก่อนเฟรมสุดท้ายเล็กน้อย)
+  function outQ(t, timing) { return clamp((t - timing.fadeStart) / ((timing.fadeEnd - timing.fadeStart) * 0.9), 0, 1); }
+  // ตำแหน่งในรอบค้าง หรือ -1 ถ้าไม่อยู่ช่วงค้าง/โหมดซับ (ค้างนิ่ง)
+  function holdAt(t, timing, loop) { return t >= timing.settle && t < timing.fadeStart && !timing.still ? holdPhase(t, timing, loop) : -1; }
+  // ปัดเป็นขั้น (ท่าแบบเกม 8 บิต)
+  function steps(x, k) { return Math.floor(clamp(x, 0, 1) * k + 1e-6) / k; }
+
   function clearExtras(el) {
     Array.prototype.slice.call(el.querySelectorAll('.tt-x')).forEach(function (n) { n.parentNode.removeChild(n); });
   }
@@ -1910,6 +1920,578 @@
         return { transform: s !== 1 ? 'scale(' + s.toFixed(5) + ')' : 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
       },
     },
+
+    // ===== ชุดหลายสายงาน (เกม สยองขวัญ ข่าว อาหาร ท่องเที่ยว บิวตี้ เพลง ลดราคา สอน กีฬา เทค ลุ้นรางวัล ไลฟ์ขายของ ปีใหม่) =====
+
+    // เลเวลอัป (พรีเมียม · เกม): ตัวอักษรโผล่เป็นขั้นๆ แบบเกม 8 บิต มีเงาแข็ง · ค้าง: ตัวอักษรกระโดดทีละตัวแบบเก็บเหรียญ · สีเงา = สีขอบ
+    pixel: {
+      intro: 0.8, outro: 0.5, loop: 2.0, fit: 1.14, premium: true,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill');
+        el.__units = buildUnits(fill, graphemeUnits(o.text));
+        var d = Math.max(1, Math.round(o.size * 0.06)), c = colorful(o.stroke) ? o.stroke : mix(o.fill, '#000000', 0.6);
+        fill.style.textShadow = d + 'px ' + d + 'px 0 ' + c;
+      },
+      frame: function (el, t, timing) {
+        var units = el.__units || [], n = units.length || 1;
+        var fs = parseFloat(el.style.fontSize) || 100;
+        var intro = timing.settle, outLen = timing.fadeEnd - timing.fadeStart;
+        var dur = Math.min(0.3, intro * 0.5), st = n > 1 ? Math.min(0.08, Math.max(0, intro - dur - 0.02) / (n - 1)) : 0;
+        var h = holdAt(t, timing, 2.0), hs = Math.min(0.07, 0.9 / n);
+        units.forEach(function (s, i) {
+          var sc = 1, y = 0, op = 1;
+          if (t < intro) { var p = steps((t - st * i) / dur, 4); sc = p; op = p > 0 ? 1 : 0; y = (1 - p) * 0.3 * fs; }
+          if (h >= 0) { var u = (h - 0.1 - i * hs) / 0.3; if (u > 0 && u < 1) y = -steps(Math.sin(Math.PI * u), 3) * 0.16 * fs; }
+          if (t >= timing.fadeStart) { var q = steps((t - timing.fadeStart - outLen * 0.3 * (i / Math.max(1, n - 1))) / (outLen * 0.6), 4); sc = 1 - q; if (q >= 1) op = 0; }
+          s.style.transform = (y || sc !== 1) ? 'translateY(' + y.toFixed(2) + 'px) scale(' + sc.toFixed(4) + ')' : 'none';
+          s.style.opacity = String(op);
+        });
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // หลอนไฟกะพริบ (พรีเมียม · สยองขวัญ): ไฟกะพริบติดๆ ดับๆ ตัวสั่น หยดเลือดไหลลงจากตัวอักษร · ค้าง: ไฟกะพริบอีกครั้ง · สีหยด = สีขอบ (ขอบดำ/ขาว = แดงเข้ม)
+    creepy: {
+      intro: 1.0, outro: 0.5, loop: 2.2, fit: 1.2, premium: true,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill'), col = accent(o, '#B3001B'), doc = el.ownerDocument;
+        var spans = buildUnits(fill, graphemeUnits(o.text));
+        el.__drips = [];
+        spans.forEach(function (s, i) {
+          if (hash(i + 31) > 0.55 && !(i === 0 && spans.length > 2)) return;
+          var w = 0.09 + hash(i + 41) * 0.06, len = 0.3 + hash(i + 51) * 0.55;
+          var d = doc.createElement('i');
+          d.className = 'tt-x tt-drip';
+          d.setAttribute('aria-hidden', 'true');
+          d.style.cssText = 'position:absolute;display:block;pointer-events:none;left:' + (35 + hash(i + 61) * 30).toFixed(1) + '%;top:.98em;width:' + w.toFixed(3) + 'em;height:' + len.toFixed(3) + 'em;margin-left:-' + (w / 2).toFixed(3) + 'em;border-radius:0 0 ' + w.toFixed(3) + 'em ' + w.toFixed(3) + 'em;background:' + col + ';transform-origin:50% 0;transform:scaleY(0);';
+          s.style.position = 'relative';
+          s.appendChild(d);
+          el.__drips.push({ el: d, d: hash(i + 71) * 0.35 });
+        });
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fs = parseFloat(el.style.fontSize) || 100;
+        var intro = timing.settle, outLen = timing.fadeEnd - timing.fadeStart;
+        var flick = function (f, k) { return hash(f) < k ? 0.12 + 0.3 * hash(f + 1) : 1; };
+        var op = 1, x = 0, dl = 1;
+        if (t < intro) {
+          var p = clamp(t / intro, 0, 1), f = Math.floor(t * 30);
+          op = p < 0.75 ? clamp(p * 6, 0, 1) * flick(f + 3, 0.75 - p * 0.8) : 1;
+          x = (1 - p) * (hash(f + 9) - 0.5) * 0.05 * fs;
+          dl = easeInOutSine(clamp((p - 0.4) / 0.6, 0, 1));
+        }
+        var h = holdAt(t, timing, 2.2);
+        if (h >= 0.2 && h < 0.7) { var f2 = Math.floor(h * 30) + 100; op = flick(f2, 0.45); x = (hash(f2 + 5) - 0.5) * 0.03 * fs; }
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); op = (1 - easeInCubic(q)) * flick(Math.floor(t * 30) + 200, 0.5); dl = 1 + q * 0.7; }
+        if (t >= timing.fadeEnd) op = 0;
+        (el.__drips || []).forEach(function (d) {
+          var s = dl <= 1 ? clamp((dl - d.d) / (1 - d.d), 0, 1) : dl;
+          d.el.style.transform = 'scaleY(' + s.toFixed(4) + ')';
+        });
+        return { transform: x ? 'translateX(' + x.toFixed(2) + 'px)' : 'none', opacity: op };
+      },
+    },
+
+    // ข่าวด่วน (พรีเมียม · ข่าว): แถบสีปลายเฉียงพุ่งออกจากซ้าย แถบเหลืองตามมา ข้อความเลื่อนเข้า · ค้าง: แถบเหลืองกะพริบเตือน 2 ครั้ง · สีแถบ = สีขอบ (ขอบดำ/ขาว = แดง)
+    news: {
+      intro: 0.9, outro: 0.5, loop: 2.0, fit: 1.08, premium: true,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill'), col = accent(o, '#E1251B');
+        fill.style.position = 'relative'; fill.style.zIndex = '1';
+        el.__bar = addBox(el, 'tt-nbar', 'left:.06em;right:.02em;top:.42em;bottom:.42em;background:' + col + ';transform-origin:0 50%;' +
+          'clip-path:polygon(0 0,100% 0,calc(100% - .45em) 100%,0 100%);-webkit-clip-path:polygon(0 0,100% 0,calc(100% - .45em) 100%,0 100%);' +
+          (o.shadow ? 'filter:drop-shadow(0 ' + (o.size * 0.03).toFixed(1) + 'px ' + (o.size * 0.04).toFixed(1) + 'px rgba(0,0,0,.45));' : ''));
+        el.__acc = addBox(el, 'tt-nacc', 'left:.06em;width:38%;bottom:.3em;height:.1em;background:' + (luminance(col) > 0.6 ? '#111111' : '#FFD400') + ';transform-origin:0 50%;');
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill');
+        var fs = parseFloat(el.style.fontSize) || 100;
+        var intro = timing.settle;
+        var bw = 1, aw = 1, aop = 1, top = 1, tx = 0, org = '0 50%';
+        if (t < intro) {
+          bw = easeOutExpo(clamp(t / (intro * 0.5), 0, 1));
+          aw = easeOutCubic(clamp((t - intro * 0.3) / (intro * 0.4), 0, 1));
+          var e = easeOutCubic(clamp((t - intro * 0.35) / (intro * 0.65), 0, 1)); top = e; tx = (1 - e) * -0.35 * fs;
+        }
+        var h = holdAt(t, timing, 2.0);
+        if (h >= 0.1 && h < 0.9) aop = 1 - 0.7 * Math.pow(Math.sin(2 * Math.PI * (h - 0.1) / 0.8), 2);
+        if (t >= timing.fadeStart) {
+          var q = outQ(t, timing); org = '100% 50%';
+          top = 1 - easeInCubic(clamp(q / 0.5, 0, 1)); tx = easeInCubic(clamp(q / 0.5, 0, 1)) * 0.3 * fs;
+          aw = 1 - easeInCubic(clamp(q / 0.6, 0, 1)); bw = 1 - easeInCubic(clamp((q - 0.3) / 0.7, 0, 1));
+        }
+        if (el.__bar) { el.__bar.style.transformOrigin = org; el.__bar.style.transform = 'scaleX(' + bw.toFixed(4) + ')'; el.__bar.style.opacity = bw > 0.002 ? '1' : '0'; }
+        if (el.__acc) { el.__acc.style.transformOrigin = org; el.__acc.style.transform = 'scaleX(' + aw.toFixed(4) + ')'; el.__acc.style.opacity = aw > 0.002 ? aop.toFixed(4) : '0'; }
+        fill.style.opacity = top.toFixed(4);
+        fill.style.transform = tx ? 'translateX(' + tx.toFixed(2) + 'px)' : '';
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // ควันร้อนๆ (พรีเมียม · อาหาร): ข้อความลอยขึ้นนุ่มๆ · ค้าง: ไอร้อน 3 สายลอยขึ้นจากตัวอักษรแล้วจางหาย แบบอาหารเพิ่งเสิร์ฟ
+    steam: {
+      intro: 0.8, outro: 0.5, loop: 2.4, fit: 1.12, premium: true,
+      build: function (el, o) {
+        var bl = (o.size * 0.035).toFixed(1);
+        el.__wisps = [0.3, 0.52, 0.72].map(function (x, j) {
+          return addBox(el, 'tt-steam', 'left:' + (x * 100) + '%;top:-.7em;width:1.05em;height:1.4em;margin-left:-.525em;border-radius:50%;z-index:2;opacity:0;' +
+            'background:radial-gradient(50% 50% at 50% 50%,rgba(255,255,255,.9),rgba(255,255,255,.5) 40%,rgba(255,255,255,0) 70%);filter:blur(' + bl + 'px);');
+        });
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fs = parseFloat(el.style.fontSize) || 100;
+        var intro = timing.settle;
+        var y = 0, op = 1, b = 0;
+        if (t < intro) { var e = easeOutCubic(clamp(t / (intro * 0.85), 0, 1)); y = (1 - e) * 0.25 * fs; op = e; b = (1 - e) * 0.05 * fs; }
+        var h = holdAt(t, timing, 2.4);
+        (el.__wisps || []).forEach(function (w, j) {
+          var u = h >= 0 ? (h - 0.05 - j * 0.18) / 1.1 : -1;
+          if (!(u > 0 && u < 1)) { w.style.opacity = '0'; return; }
+          var tx = Math.sin(u * Math.PI * 2.4 + j * 1.7) * 0.1 * fs, ty = (0.3 - u * 0.8) * fs, sc = 0.9 + 0.9 * u;
+          w.style.opacity = (Math.sin(Math.PI * u) * 0.85).toFixed(4);
+          w.style.transform = 'translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) rotate(' + (Math.cos(u * Math.PI * 2.4 + j * 1.7) * 18).toFixed(2) + 'deg) scale(' + (sc * 0.8).toFixed(4) + ',' + sc.toFixed(4) + ')';
+        });
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); op = 1 - easeInCubic(q); y = -easeInCubic(q) * 0.2 * fs; b = q * 0.04 * fs; }
+        if (t >= timing.fadeEnd) op = 0;
+        el.style.filter = b > 0.05 ? 'blur(' + b.toFixed(2) + 'px)' : '';
+        return { transform: y ? 'translateY(' + y.toFixed(2) + 'px)' : 'none', opacity: op };
+      },
+    },
+
+    // หมุดเที่ยว (พรีเมียม · ท่องเที่ยว): หมุดแผนที่ร่วงลงเด้ง เส้นประลากไปใต้ข้อความ ข้อความเลื่อนตาม · ค้าง: หมุดกระโดดหนึ่งที · สีหมุด/เส้น = สีขอบ (ขอบดำ/ขาว = แดงส้ม)
+    trip: {
+      intro: 1.0, outro: 0.5, loop: 2.0, fit: 1.1, premium: true,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill'), col = accent(o, '#FF4D4F'), doc = el.ownerDocument;
+        fill.style.position = 'relative'; fill.style.zIndex = '1';
+        el.style.paddingLeft = '1.05em';
+        el.__line = addBox(el, 'tt-route', 'left:.62em;right:.4em;bottom:.42em;height:.07em;border-radius:.035em;' +
+          'background:repeating-linear-gradient(90deg,' + col + ' 0 .16em,transparent .16em .3em);');
+        el.__shadowEl = o.shadow ? addBox(el, 'tt-pinsh', 'left:.36em;top:1.5em;width:.42em;height:.1em;border-radius:50%;background:rgba(0,0,0,.35);opacity:0;') : null;
+        el.__pin = addBox(el, 'tt-pin', 'left:.32em;top:.72em;width:.5em;height:.5em;border-radius:50% 50% 50% 0;background:' + col + ';z-index:2;opacity:0;');
+        var hole = doc.createElement('i');
+        hole.style.cssText = 'position:absolute;display:block;left:30%;top:30%;width:40%;height:40%;border-radius:50%;background:#ffffff;';
+        el.__pin.appendChild(hole);
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill');
+        var fs = parseFloat(el.style.fontSize) || 100;
+        var intro = timing.settle;
+        var py = 0, pop = 1, lw = 1, top = 1, tx = 0, lfrom = 0, ps = 1;
+        if (t < intro) {
+          var p = clamp(t / (intro * 0.45), 0, 1); py = -(1 - easeOutBounce(p)) * 1.4 * fs; pop = clamp(p * 4, 0, 1);
+          lw = easeInOutCubic(clamp((t - intro * 0.3) / (intro * 0.5), 0, 1));
+          var e = easeOutCubic(clamp((t - intro * 0.4) / (intro * 0.6), 0, 1)); top = e; tx = (1 - e) * -0.4 * fs;
+        }
+        var h = holdAt(t, timing, 2.0);
+        if (h >= 0.1 && h < 0.6) { var w = (h - 0.1) / 0.5; py = -Math.sin(Math.PI * w) * 0.28 * fs; }
+        if (t >= timing.fadeStart) {
+          var q = outQ(t, timing);
+          top = 1 - easeInCubic(clamp(q / 0.6, 0, 1)); tx = easeInCubic(clamp(q / 0.6, 0, 1)) * 0.25 * fs;
+          lfrom = easeInCubic(clamp(q / 0.7, 0, 1)); py = -easeInCubic(clamp((q - 0.2) / 0.8, 0, 1)) * 0.5 * fs; pop = 1 - easeInCubic(clamp((q - 0.3) / 0.7, 0, 1));
+        }
+        ps = 1 - clamp(-py / (1.4 * fs), 0, 1) * 0.6;
+        if (el.__pin) { el.__pin.style.transform = 'translateY(' + py.toFixed(2) + 'px) rotate(-45deg)'; el.__pin.style.opacity = pop.toFixed(4); }
+        if (el.__shadowEl) { el.__shadowEl.style.transform = 'scale(' + ps.toFixed(4) + ')'; el.__shadowEl.style.opacity = (pop * ps).toFixed(4); }
+        if (el.__line) { var c = 'inset(-50% ' + ((1 - lw) * 100).toFixed(2) + '% -50% ' + (lfrom * 100).toFixed(2) + '%)'; el.__line.style.clipPath = c; el.__line.style.webkitClipPath = c; el.__line.style.opacity = lw - lfrom > 0.002 ? '1' : '0'; }
+        fill.style.opacity = top.toFixed(4);
+        fill.style.transform = tx ? 'translateX(' + tx.toFixed(2) + 'px)' : '';
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // ปาดแปรงบิวตี้ (พรีเมียม · ความงาม): แปรงปาดสีเป็นแถบหลังข้อความ ข้อความเด้งเข้า ประกายวิบวับ · ค้าง: ประกาย 2 ดวงวิบวับ · สีแปรง = สีขอบ (ขอบดำ/ขาว = ชมพู)
+    brush: {
+      intro: 1.0, outro: 0.5, loop: 2.2, fit: 1.12, premium: true,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill'), col = accent(o, '#F27BB0');
+        fill.style.position = 'relative'; fill.style.zIndex = '1';
+        el.__sw = addBox(el, 'tt-brush', 'left:.14em;right:.14em;top:.5em;bottom:.44em;border-radius:.5em .18em .42em .24em / .34em .14em .4em .2em;' +
+          'background:linear-gradient(180deg,rgba(255,255,255,.2) 0 10%,rgba(255,255,255,0) 10% 28%,rgba(0,0,0,.08) 28% 33%,rgba(0,0,0,0) 33% 68%,rgba(255,255,255,.14) 68% 74%,rgba(255,255,255,0) 74%),' + col + ';transform:skewX(-8deg);' +
+          (o.shadow ? 'box-shadow:0 ' + (o.size * 0.03).toFixed(1) + 'px ' + (o.size * 0.05).toFixed(1) + 'px rgba(0,0,0,.35);' : ''));
+        var star = 'clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);-webkit-clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);background:#ffffff;z-index:3;transform:scale(0);';
+        el.__stars = [addBox(el, 'tt-spk', 'right:-.16em;top:.04em;width:.7em;height:.7em;' + star), addBox(el, 'tt-spk', 'left:-.02em;bottom:.16em;width:.5em;height:.5em;' + star)];
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill');
+        var intro = timing.settle;
+        var wl = 0, wr = 0, s = 1, top = 1, tw = [0, 0];
+        if (t < intro) {
+          wr = 1 - easeInOutCubic(clamp(t / (intro * 0.55), 0, 1));
+          var p = clamp((t - intro * 0.35) / (intro * 0.5), 0, 1); s = lerp(0.82, 1, easeOutBack(p)); top = clamp(p * 3, 0, 1);
+          tw[0] = Math.sin(Math.PI * clamp((t - intro * 0.6) / (intro * 0.4), 0, 1));
+        }
+        var h = holdAt(t, timing, 2.2);
+        if (h >= 0) [0, 1].forEach(function (j) { var u = (h - 0.1 - j * 0.35) / 0.6; if (u > 0 && u < 1) tw[j] = Math.sin(Math.PI * u); });
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); top = 1 - easeInCubic(clamp(q / 0.6, 0, 1)); s = lerp(1, 0.92, easeInCubic(q)); wl = easeInOutCubic(clamp((q - 0.2) / 0.8, 0, 1)); }
+        if (el.__sw) { var c = 'inset(-20% ' + (wr * 100).toFixed(2) + '% -20% ' + (wl * 100).toFixed(2) + '%)'; el.__sw.style.clipPath = c; el.__sw.style.webkitClipPath = c; el.__sw.style.opacity = 1 - wl - wr > 0.002 ? '1' : '0'; }
+        (el.__stars || []).forEach(function (st, j) { st.style.transform = 'rotate(' + (tw[j] * 45).toFixed(2) + 'deg) scale(' + tw[j].toFixed(4) + ')'; });
+        fill.style.opacity = top.toFixed(4);
+        fill.style.transform = s !== 1 ? 'scale(' + s.toFixed(5) + ')' : '';
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // อีควอไลเซอร์ (พรีเมียม · เพลง/DJ): ข้อความเด้งเข้า แท่งเสียงโผล่ใต้ข้อความ · ค้าง: แท่งเสียงเต้นตามจังหวะ ข้อความเด้งตามบีต · สีแท่ง = สีขอบ (ขอบดำ/ขาว = สีตัวอักษร)
+    eq: {
+      intro: 0.8, outro: 0.5, loop: 2.0, fit: 1.2, premium: true,
+      build: function (el, o) {
+        var col = accent(o, o.fill), N = 9;
+        el.__bars = [];
+        for (var j = 0; j < N; j++) {
+          var x = 18 + 64 * j / (N - 1);
+          el.__bars.push(addBox(el, 'tt-eqbar', 'left:' + x.toFixed(2) + '%;bottom:-.4em;width:.22em;height:.85em;margin-left:-.11em;border-radius:.06em;transform-origin:50% 100%;transform:scaleY(0);' +
+            'background:linear-gradient(to top,' + col + ',' + mix(col, '#ffffff', 0.45) + ');'));
+        }
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var intro = timing.settle;
+        var s = 1, op = 1, gb = 1, env = 0, h = holdAt(t, timing, 2.0);
+        var bars = el.__bars || [], N = bars.length || 1;
+        if (t < intro) { var p = clamp(t / (intro * 0.6), 0, 1); s = Math.max(0, lerp(0.5, 1, easeOutBack(p))); op = clamp(p * 3, 0, 1); }
+        if (h >= 0.05 && h < 1.45) { env = Math.sin(Math.PI * (h - 0.05) / 1.4); s = 1 + 0.04 * env * Math.pow(Math.sin(Math.PI * (h - 0.05) * 4), 2); }
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); gb = 1 - easeInCubic(clamp(q / 0.6, 0, 1)); op = 1 - easeInCubic(clamp((q - 0.2) / 0.8, 0, 1)); s = lerp(1, 0.9, easeInCubic(q)); }
+        if (t >= timing.fadeEnd) op = 0;
+        bars.forEach(function (b, j) {
+          var g = t < intro ? easeOutBack(clamp((t - intro * 0.3 - j * intro * 0.3 / N) / (intro * 0.35), 0, 1)) : gb;
+          var lv = 0.26 + 0.08 * Math.sin(j * 1.3);
+          if (env > 0) lv += env * 0.7 * Math.abs(Math.sin(h * 9.1 + j * 1.7) * Math.sin(h * 5.3 + j * 0.9 + 1));
+          b.style.transform = 'scaleY(' + Math.max(0, lv * g).toFixed(4) + ')';
+        });
+        return { transform: 'scale(' + s.toFixed(5) + ')', opacity: op };
+      },
+    },
+
+    // ป้ายระเบิดลดราคา (พรีเมียม · โปรโมชัน): ป้ายหยักแฉกหมุนเด้งเข้า ข้อความกระแทกลงกลางป้าย · ค้าง: ป้ายหมุนหนึ่งแฉก ข้อความเต้นหนึ่งที · สีป้าย = สีขอบ (ขอบดำ/ขาว = เหลือง)
+    burst: {
+      intro: 0.8, outro: 0.5, loop: 2.4, fit: 1.12, premium: true,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill'), col = accent(o, '#FFD400');
+        fill.style.position = 'relative'; fill.style.zIndex = '1';
+        el.__burst = addBox(el, 'tt-burst', 'left:-.08em;right:-.08em;top:-.28em;bottom:-.28em;background:' + col + ';' +
+          (o.shadow ? 'filter:drop-shadow(0 ' + (o.size * 0.04).toFixed(1) + 'px ' + (o.size * 0.05).toFixed(1) + 'px rgba(0,0,0,.4));' : ''));
+        el.__ring = addBox(el, 'tt-burst2', 'left:.12em;right:.12em;top:-.06em;bottom:-.06em;border-radius:50%;border:' + Math.max(2, Math.round(o.size * 0.025)) + 'px dashed ' + mix(col, '#ffffff', 0.55) + ';');
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill');
+        var intro = timing.settle, N = 18;
+        var bs = 1, off = 0, s = 1, top = 1;
+        if (t < intro) {
+          var p = clamp(t / (intro * 0.55), 0, 1); bs = Math.max(0, easeOutBack(p)); off = -(1 - easeOutCubic(p)) * 1.2;
+          var r = clamp((t - intro * 0.35) / (intro * 0.4), 0, 1); s = lerp(1.9, 1, easeInCubic(r)); top = r > 0 ? clamp(r * 3, 0, 1) : 0;
+          if (t > intro * 0.75) s = 1 - 0.06 * Math.sin(Math.PI * clamp((t - intro * 0.75) / (intro * 0.25), 0, 1));
+        }
+        var h = holdAt(t, timing, 2.4);
+        if (h >= 0.1 && h < 1.4) off = (2 * Math.PI / N) * easeInOutSine((h - 0.1) / 1.3);
+        if (h >= 0.1 && h < 0.45) s = 1 + 0.07 * Math.sin(Math.PI * (h - 0.1) / 0.35);
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); top = 1 - easeInCubic(clamp(q / 0.5, 0, 1)); bs = Math.max(0, 1 - easeInBack(clamp((q - 0.2) / 0.8, 0, 1))); off = easeInCubic(q) * 0.8; }
+        if (el.__burst) {
+          var pts = [];
+          for (var k = 0; k < 2 * N; k++) { var a = off + k * Math.PI / N - Math.PI / 2, rr = k % 2 ? 41 : 50; pts.push((50 + rr * Math.cos(a)).toFixed(2) + '% ' + (50 + rr * Math.sin(a)).toFixed(2) + '%'); }
+          var poly = 'polygon(' + pts.join(',') + ')';
+          el.__burst.style.clipPath = poly; el.__burst.style.webkitClipPath = poly;
+          el.__burst.style.transform = 'scale(' + bs.toFixed(4) + ')'; el.__burst.style.opacity = bs > 0.002 ? '1' : '0';
+        }
+        if (el.__ring) { el.__ring.style.transform = 'scale(' + bs.toFixed(4) + ')'; el.__ring.style.opacity = bs > 0.002 ? '1' : '0'; }
+        fill.style.opacity = top.toFixed(4);
+        fill.style.transform = s !== 1 ? 'scale(' + s.toFixed(5) + ')' : '';
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // ติ๊กถูก (ฟรี · สอน/ทิปส์): วงกลมเด้งขึ้น เครื่องหมายถูกวาดเอง ข้อความเลื่อนตาม แบบเช็กลิสต์ · สีวงกลม = สีขอบ (ขอบดำ/ขาว = เขียว)
+    check: {
+      intro: 1.0, outro: 0.5, loop: 0, fit: 1.08, premium: false,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill'), col = accent(o, '#22C55E'), doc = el.ownerDocument;
+        fill.style.position = 'relative'; fill.style.zIndex = '1';
+        el.style.paddingLeft = '1.2em';
+        el.__dot = addBox(el, 'tt-chk', 'left:.32em;top:calc(50% - .37em);width:.74em;height:.74em;border-radius:50%;background:' + col + ';z-index:2;transform:scale(0);' +
+          (o.shadow ? 'box-shadow:0 ' + (o.size * 0.03).toFixed(1) + 'px ' + (o.size * 0.05).toFixed(1) + 'px rgba(0,0,0,.4);' : ''));
+        var tick = luminance(col) > 0.75 ? '#111111' : '#ffffff';
+        el.__ticks = [['.17em', '.35em', '.21em', 45], ['.3em', '.5em', '.4em', -50]].map(function (a) {
+          var b = doc.createElement('i');
+          b.style.cssText = 'position:absolute;display:block;left:' + a[0] + ';top:' + a[1] + ';width:' + a[2] + ';height:.09em;margin-top:-.045em;border-radius:.045em;background:' + tick + ';transform-origin:.045em 50%;transform:rotate(' + a[3] + 'deg) scaleX(0);';
+          el.__dot.appendChild(b);
+          return { el: b, deg: a[3] };
+        });
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill');
+        var fs = parseFloat(el.style.fontSize) || 100;
+        var intro = timing.settle;
+        var ds = 1, k = [1, 1], top = 1, tx = 0;
+        if (t < intro) {
+          ds = Math.max(0, easeOutBack(clamp(t / (intro * 0.35), 0, 1)));
+          k[0] = easeOutCubic(clamp((t - intro * 0.3) / (intro * 0.15), 0, 1)); k[1] = easeOutCubic(clamp((t - intro * 0.43) / (intro * 0.22), 0, 1));
+          var e = easeOutCubic(clamp((t - intro * 0.4) / (intro * 0.6), 0, 1)); top = e; tx = (1 - e) * -0.35 * fs;
+        }
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); top = 1 - easeInCubic(clamp(q / 0.6, 0, 1)); tx = -easeInCubic(clamp(q / 0.6, 0, 1)) * 0.2 * fs; ds = Math.max(0, 1 - easeInBack(clamp((q - 0.25) / 0.75, 0, 1))); }
+        if (el.__dot) { el.__dot.style.transform = 'scale(' + ds.toFixed(4) + ')'; el.__dot.style.opacity = ds > 0.002 ? '1' : '0'; }
+        (el.__ticks || []).forEach(function (b, i) { b.el.style.transform = 'rotate(' + b.deg + 'deg) scaleX(' + k[i].toFixed(4) + ')'; });
+        fill.style.opacity = top.toFixed(4);
+        fill.style.transform = tx ? 'translateX(' + tx.toFixed(2) + 'px)' : '';
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // พุ่งสปีด (ฟรี · กีฬา/ฟิตเนส): ข้อความเอียงพุ่งเข้าจากซ้ายพร้อมเส้นความเร็ว เบรกแล้วโยกนิดหน่อย · ออก: พุ่งออกขวา
+    dash: {
+      intro: 0.7, outro: 0.5, loop: 0, fit: 1.1, premium: false,
+      build: function (el, o) {
+        el.__speed = [[0.34, 1.3], [0.52, 1.8], [0.7, 1.1]].map(function (a) {
+          return addBox(el, 'tt-spd', 'right:100%;top:' + (a[0] * 100) + '%;width:' + a[1] + 'em;height:.07em;margin-right:-.3em;border-radius:.035em;opacity:0;transform-origin:100% 50%;' +
+            'background:linear-gradient(90deg,' + mix(o.fill, '#ffffff', 0.2).replace('rgb', 'rgba').replace(')', ',0)') + ',' + o.fill + ');');
+        });
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var W = el.offsetWidth || 400, intro = timing.settle;
+        var x = 0, sk = -10, op = 1, lo = 0, lflip = 1;
+        if (t < intro) {
+          var T = intro * 0.6, p = clamp(t / T, 0, 1);
+          x = -(1 - easeOutExpo(p)) * W * 1.1; sk = lerp(-26, -10, easeOutCubic(p)); op = clamp(p * 4, 0, 1); lo = 1 - easeInCubic(p);
+          if (t >= T) { var u = clamp((t - T) / (intro - T), 0, 1); sk = -10 + 9 * Math.sin(Math.PI * u) * (1 - u); }
+        }
+        if (t >= timing.fadeStart) { var q = outQ(t, timing), e = easeInCubic(q); x = e * W * 1.1; sk = lerp(-10, -26, e); op = 1 - clamp((q - 0.4) / 0.6, 0, 1); lo = Math.sin(Math.PI * clamp(q * 1.4, 0, 1)); }
+        if (t >= timing.fadeEnd) op = 0;
+        (el.__speed || []).forEach(function (s, i) { s.style.opacity = lo.toFixed(4); s.style.transform = 'scaleX(' + (0.6 + lo * 0.6 + i * 0.1).toFixed(4) + ')'; });
+        return { transform: 'translateX(' + x.toFixed(2) + 'px) skewX(' + sk.toFixed(3) + 'deg)', opacity: op };
+      },
+    },
+
+    // จอ HUD (พรีเมียม · เทค/เกมมิ่ง/AI): มุมกรอบ 4 มุมกางออก เส้นสแกนกวาดลงเปิดเผยข้อความ · ค้าง: สแกนซ้ำ มุมกรอบกะพริบ · สีกรอบ = สีขอบ (ขอบดำ/ขาว = ฟ้า)
+    hud: {
+      intro: 1.1, outro: 0.5, loop: 2.2, fit: 1.08, premium: true,
+      build: function (el, o) {
+        var col = accent(o, '#00E5FF'), bw = Math.max(2, Math.round(o.size * 0.035)) + 'px solid ' + col;
+        var C = [['left', 'top'], ['right', 'top'], ['left', 'bottom'], ['right', 'bottom']];
+        el.__corners = C.map(function (c) {
+          return { el: addBox(el, 'tt-hud', c[0] + ':.1em;' + c[1] + ':.14em;width:.34em;height:.34em;z-index:2;border-' + c[0] + ':' + bw + ';border-' + c[1] + ':' + bw + ';'), sx: c[0] === 'left' ? 1 : -1, sy: c[1] === 'top' ? 1 : -1 };
+        });
+        el.__scan = addBox(el, 'tt-scan', 'left:.1em;right:.1em;top:0;height:.05em;margin-top:-.025em;z-index:3;opacity:0;background:' + mix(col, '#ffffff', 0.4) + ';box-shadow:0 0 ' + (o.size * 0.08).toFixed(1) + 'px ' + col + ';');
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill');
+        var fs = parseFloat(el.style.fontSize) || 100, W = el.offsetWidth || 400, H = el.offsetHeight || 200;
+        var intro = timing.settle;
+        var k = 0, cop = 1, sc = -1, reveal = 1, hide = 0;
+        if (t < intro) {
+          k = 1 - easeOutCubic(clamp(t / (intro * 0.45), 0, 1)); cop = clamp(t / 0.12, 0, 1);
+          var s = easeInOutSine(clamp((t - intro * 0.35) / (intro * 0.6), 0, 1)); reveal = s; if (s < 1) sc = s;
+        }
+        var h = holdAt(t, timing, 2.2);
+        if (h >= 0.1 && h < 1.0) sc = (h - 0.1) / 0.9;
+        if (h >= 1.0 && h < 1.3) cop = 1 - 0.75 * Math.sin(Math.PI * (h - 1.0) / 0.3);
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); hide = easeInOutSine(clamp(q / 0.8, 0, 1)); if (hide > 0 && hide < 1) sc = hide; k = easeInCubic(clamp((q - 0.3) / 0.7, 0, 1)); cop = 1 - k; }
+        (el.__corners || []).forEach(function (c) {
+          c.el.style.transform = 'translate(' + (c.sx * k * (W / 2 - 0.45 * fs)).toFixed(2) + 'px,' + (c.sy * k * (H / 2 - 0.45 * fs)).toFixed(2) + 'px)';
+          c.el.style.opacity = cop.toFixed(4);
+        });
+        if (el.__scan) {
+          var on = sc >= 0 && sc < 1;
+          el.__scan.style.opacity = on ? Math.sin(Math.PI * sc).toFixed(4) : '0';
+          el.__scan.style.transform = 'translateY(' + ((on ? sc : 0) * H).toFixed(2) + 'px)';
+        }
+        // เปิดเผยจากบนลงล่างตามเส้นสแกน (ขอบบนของ .fill อยู่ที่ 0.3em ของกล่อง)
+        var clip = 'inset(-40%)';
+        if (reveal < 1) clip = 'inset(-40% -40% ' + ((H - 0.3 * fs) - reveal * H).toFixed(2) + 'px -40%)';
+        else if (hide > 0) clip = 'inset(' + (hide * H - 0.3 * fs).toFixed(2) + 'px -40% -40% -40%)';
+        fill.style.clipPath = clip; fill.style.webkitClipPath = clip;
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // สล็อตลุ้นรางวัล (พรีเมียม · แจกของ/ไลฟ์ขายของ): ตัวอักษรหมุนแบบตู้สล็อต แล้วหยุดทีละตัวจากซ้ายไปขวา · ค้าง: หมุนลุ้นอีกรอบสั้นๆ
+    slot: {
+      intro: 0.9, outro: 0.5, loop: 2.4, fit: 1.08, premium: true,
+      build: function (el, o) {
+        var doc = el.ownerDocument, fill = el.querySelector('.fill');
+        var inner = buildUnits(fill, graphemeUnits(o.text));
+        el.__pool = inner.map(function (s) { return s.textContent; });
+        el.__units = inner.map(function (s) {
+          var w = doc.createElement('span');
+          w.style.cssText = 'display:inline-block;overflow:hidden;vertical-align:top;height:1.6em;line-height:1.6;padding:0 .08em;margin:0 -.08em;text-align:center;';
+          s.parentNode.insertBefore(w, s); w.appendChild(s); s.style.display = 'block';
+          var wd = s.getBoundingClientRect().width / (o.size || 400);
+          if (wd > 0) w.style.width = wd.toFixed(4) + 'em';
+          s.__orig = s.textContent;
+          return s;
+        });
+      },
+      frame: function (el, t, timing) {
+        var units = el.__units || [], n = units.length || 1, pool = el.__pool || [''];
+        var fs = parseFloat(el.style.fontSize) || 100, D = 1.6 * fs;
+        var intro = timing.settle, outLen = timing.fadeEnd - timing.fadeStart;
+        var h = holdAt(t, timing, 2.4), hs = Math.min(0.08, 0.7 / n), L = Math.min(0.18, intro * 0.3);
+        units.forEach(function (s, i) {
+          var y = 0, txt = s.__orig, op = 1, spin = -1, land = -1;
+          if (t < intro) {
+            var T = intro * 0.4 + intro * 0.5 * (n > 1 ? i / (n - 1) : 1);
+            op = clamp(t / 0.08, 0, 1);
+            if (t < T - L) spin = t; else if (t < T) land = (t - (T - L)) / L;
+          }
+          if (h >= 0.1) { var a = 0.1 + 0.3 + i * hs; if (h < a) spin = h + 10; else if (h < a + 0.18) land = (h - a) / 0.18; }
+          if (spin >= 0) { var c = spin * 14 + hash(i + 5), cyc = Math.floor(c); y = (c - cyc - 0.5) * D * 1.2; txt = pool[Math.floor(hash(cyc * 7 + i * 13) * pool.length) % pool.length]; }
+          else if (land >= 0) y = -(1 - easeOutBack(land)) * D;
+          if (t >= timing.fadeStart) { var q = clamp((t - timing.fadeStart - outLen * 0.3 * (i / Math.max(1, n - 1))) / (outLen * 0.6), 0, 1); y = easeInCubic(q) * D; if (q >= 1) op = 0; }
+          if (s.textContent !== txt) s.textContent = txt;
+          s.style.transform = y ? 'translateY(' + y.toFixed(2) + 'px)' : 'none';
+          s.style.opacity = String(op);
+        });
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // เงายาวป๊อป (ฟรี · ขายของ/โปรโมชัน): ข้อความเด้งขึ้นแล้วเงาแข็งเลื่อนออกมาด้านหลัง แบบโปสเตอร์ป๊อป · สีเงา = สีขอบ
+    shadow: {
+      intro: 0.8, outro: 0.5, loop: 0, fit: 1.12, premium: false,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill');
+        var f = fill.style.filter && fill.style.filter !== 'none' ? 'filter:' + fill.style.filter + ';' : '';
+        var c = o.stroke && o.stroke.toLowerCase() !== String(o.fill).toLowerCase() ? o.stroke : (luminance(o.fill) > 0.5 ? '#111111' : '#ffffff');
+        el.__sh = overlayText(el, 'tt-hsh', o.text, 'color:' + c + ';' + f, true);
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill');
+        var fs = parseFloat(el.style.fontSize) || 100, intro = timing.settle;
+        var s = 1, op = 1, d = 1;
+        if (t < intro) { var p = clamp(t / (intro * 0.5), 0, 1); s = Math.max(0, lerp(0.5, 1, easeOutBack(p))); op = clamp(p * 3, 0, 1); d = easeOutCubic(clamp((t - intro * 0.4) / (intro * 0.6), 0, 1)); }
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); d = 1 - easeInCubic(clamp(q / 0.5, 0, 1)); op = 1 - easeInCubic(clamp((q - 0.3) / 0.7, 0, 1)); s = lerp(1, 0.9, easeInCubic(q)); }
+        if (t >= timing.fadeEnd) op = 0;
+        var o = d * 0.16 * fs;
+        if (el.__sh) { el.__sh.style.transform = 'translate(' + (o * 0.6).toFixed(2) + 'px,' + (o * 0.6).toFixed(2) + 'px)'; el.__sh.style.opacity = d > 0.002 ? '1' : '0'; }
+        fill.style.transform = d ? 'translate(' + (-o * 0.4).toFixed(2) + 'px,' + (-o * 0.4).toFixed(2) + 'px)' : '';
+        return { transform: 'scale(' + s.toFixed(5) + ')', opacity: op };
+      },
+    },
+
+    // หมุนติ้ว (ฟรี · ทักทาย/สนุก): ตัวอักษรหมุนรอบตัวเองพร้อมขยายเข้ามาทีละตัว · ออก: หมุนกลับหดหาย
+    spin: {
+      intro: 1.0, outro: 0.5, loop: 0, fit: 1.1, premium: false,
+      build: function (el, o) {
+        el.__units = buildUnits(el.querySelector('.fill'), graphemeUnits(o.text));
+        el.__units.forEach(function (s) { s.style.transformOrigin = '50% 55%'; });
+      },
+      frame: function (el, t, timing) {
+        var units = el.__units || [], n = units.length || 1;
+        var intro = timing.settle, outLen = timing.fadeEnd - timing.fadeStart;
+        var dur = Math.min(0.5, intro * 0.55), st = n > 1 ? Math.max(0, intro - dur - 0.02) / (n - 1) : 0;
+        units.forEach(function (s, i) {
+          var sc = 1, r = 0, op = 1;
+          if (t < intro) { var p = clamp((t - st * i) / dur, 0, 1); sc = Math.max(0, easeOutBack(p)); r = (1 - easeOutCubic(p)) * -300; op = p > 0 ? clamp(p * 4, 0, 1) : 0; }
+          if (t >= timing.fadeStart) { var q = clamp((t - timing.fadeStart - outLen * 0.3 * (i / Math.max(1, n - 1))) / (outLen * 0.6), 0, 1); sc = 1 - easeInCubic(q); r = easeInCubic(q) * 200; if (q >= 1) op = 0; }
+          s.style.transform = (sc !== 1 || r) ? 'rotate(' + r.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')' : 'none';
+          s.style.opacity = op.toFixed(4);
+        });
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // เส้นแล้วลงสี (ฟรี · สอน/สรุป/องค์กร): เส้นขอบตัวอักษรปรากฏก่อน แล้วสีค่อยๆ เติมเต็มจากซ้ายไปขวา
+    inkfill: {
+      intro: 1.1, outro: 0.5, loop: 0, fit: 1.06, premium: false,
+      build: function (el, o) {
+        el.__ol = overlayText(el, 'tt-ink', o.text, 'color:transparent;-webkit-text-stroke:' + Math.max(1, o.size * 0.022).toFixed(1) + 'px ' + o.fill + ';opacity:0;');
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill'), fs = parseFloat(el.style.fontSize) || 100, intro = timing.settle;
+        var lo = 0, lc = 1, p = 1, y = 0, op = 1;
+        if (t < intro) {
+          lc = easeInOutSine(clamp(t / (intro * 0.4), 0, 1));
+          p = easeInOutCubic(clamp((t - intro * 0.3) / (intro * 0.6), 0, 1));
+          lo = 1 - clamp((t - intro * 0.75) / (intro * 0.25), 0, 1);
+        }
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); op = 1 - easeInCubic(q); y = -easeInCubic(q) * 0.15 * fs; }
+        if (t >= timing.fadeEnd) op = 0;
+        var m = p >= 1 ? '' : 'linear-gradient(90deg,#000 ' + (p * 112 - 12).toFixed(2) + '%,transparent ' + (p * 112).toFixed(2) + '%)';
+        fill.style.webkitMaskImage = m; fill.style.maskImage = m;
+        if (el.__ol) {
+          var c = 'inset(-40% ' + ((1 - lc) * 140 - 40).toFixed(2) + '% -40% -40%)';
+          el.__ol.style.clipPath = c; el.__ol.style.webkitClipPath = c; el.__ol.style.opacity = lo.toFixed(4);
+        }
+        return { transform: y ? 'translateY(' + y.toFixed(2) + 'px)' : 'none', opacity: op };
+      },
+    },
+
+    // ไลฟ์สด (พรีเมียม · ไลฟ์ขายของ): จุดแดงเด้งขึ้นหน้าข้อความ ข้อความเลื่อนตาม · ค้าง: วงคลื่นกระจายออกจากจุดแบบสัญญาณกำลังไลฟ์ · สีจุด = สีขอบ (ขอบดำ/ขาว = แดง)
+    live: {
+      intro: 0.8, outro: 0.5, loop: 1.6, fit: 1.1, premium: true,
+      build: function (el, o) {
+        var fill = el.querySelector('.fill'), col = accent(o, '#FF2D55');
+        fill.style.position = 'relative'; fill.style.zIndex = '1';
+        el.style.paddingLeft = '1.1em';
+        var pos = 'left:.32em;top:calc(50% - .22em);width:.44em;height:.44em;border-radius:50%;';
+        el.__ring = addBox(el, 'tt-ring', pos + 'box-sizing:border-box;border:.05em solid ' + col + ';opacity:0;');
+        el.__dot = addBox(el, 'tt-live', pos + 'background:' + col + ';z-index:2;transform:scale(0);' +
+          (o.shadow ? 'box-shadow:0 ' + (o.size * 0.02).toFixed(1) + 'px ' + (o.size * 0.04).toFixed(1) + 'px rgba(0,0,0,.4);' : ''));
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fill = el.querySelector('.fill'), fs = parseFloat(el.style.fontSize) || 100, intro = timing.settle;
+        var ds = 1, top = 1, tx = 0, rs = 1, ro = 0;
+        if (t < intro) {
+          ds = Math.max(0, easeOutBack(clamp(t / (intro * 0.5), 0, 1)));
+          var e = easeOutCubic(clamp((t - intro * 0.3) / (intro * 0.7), 0, 1)); top = e; tx = (1 - e) * -0.35 * fs;
+        }
+        var h = holdAt(t, timing, 1.6);
+        if (h >= 0.05 && h < 0.95) { var u = (h - 0.05) / 0.9; rs = 1 + 1.4 * easeOutCubic(u); ro = 0.9 * (1 - u); ds = 1 - 0.12 * Math.sin(Math.PI * u); }
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); top = 1 - easeInCubic(clamp(q / 0.6, 0, 1)); tx = easeInCubic(clamp(q / 0.6, 0, 1)) * 0.2 * fs; ds = Math.max(0, 1 - easeInBack(clamp((q - 0.3) / 0.7, 0, 1))); }
+        if (el.__dot) { el.__dot.style.transform = 'scale(' + ds.toFixed(4) + ')'; el.__dot.style.opacity = ds > 0.002 ? '1' : '0'; }
+        if (el.__ring) { el.__ring.style.transform = 'scale(' + rs.toFixed(4) + ')'; el.__ring.style.opacity = ro.toFixed(4); }
+        fill.style.opacity = top.toFixed(4);
+        fill.style.transform = tx ? 'translateX(' + tx.toFixed(2) + 'px)' : '';
+        return { transform: 'none', opacity: t >= timing.fadeEnd ? 0 : 1 };
+      },
+    },
+
+    // หิมะปีใหม่ (พรีเมียม · ปีใหม่/คริสต์มาส/หน้าหนาว): ข้อความร่วงลงนุ่มๆ จากความเบลอ แสงเย็นรอบตัวอักษร · ค้าง: หิมะโปรยผ่านข้อความ
+    snow: {
+      intro: 0.9, outro: 0.5, loop: 2.4, fit: 1.12, premium: true,
+      build: function (el, o) {
+        var doc = el.ownerDocument, fill = el.querySelector('.fill');
+        fill.style.textShadow = '0 0 ' + (o.size * 0.12).toFixed(1) + 'px rgba(170,215,255,.75)';
+        el.__flakes = [];
+        for (var j = 0; j < 26; j++) {
+          var b = doc.createElement('i'), sz = 0.08 + hash(j + 500) * 0.12;
+          b.className = 'tt-x tt-flake';
+          b.setAttribute('aria-hidden', 'true');
+          b.style.cssText = 'position:absolute;left:0;top:0;display:block;width:' + sz.toFixed(3) + 'em;height:' + sz.toFixed(3) + 'em;margin:-' + (sz / 2).toFixed(3) + 'em 0 0 -' + (sz / 2).toFixed(3) + 'em;border-radius:50%;background:#ffffff;opacity:0;pointer-events:none;z-index:2;' +
+            (j % 3 === 0 ? 'filter:blur(' + (o.size * 0.012).toFixed(1) + 'px);' : '') + 'box-shadow:0 0 ' + (o.size * 0.03).toFixed(1) + 'px rgba(200,230,255,.9);';
+          el.appendChild(b);
+          el.__flakes.push({ el: b, x: hash(j + 510) * 1.1 - 0.05, d: hash(j + 520) * 0.3, sw: (hash(j + 530) - 0.5) * 0.12, ph: hash(j + 540) * 6 });
+        }
+        el.style.position = 'relative';
+      },
+      frame: function (el, t, timing) {
+        var fs = parseFloat(el.style.fontSize) || 100, W = el.offsetWidth || 400, H = el.offsetHeight || 200, intro = timing.settle;
+        var y = 0, op = 1, b = 0;
+        if (t < intro) { var e = easeOutCubic(clamp(t / intro, 0, 1)); y = -(1 - e) * 0.3 * fs; op = clamp(e * 1.6, 0, 1); b = (1 - e) * 0.08 * fs; }
+        var h = holdAt(t, timing, 2.4);
+        (el.__flakes || []).forEach(function (f) {
+          var u = h >= 0 ? (h - 0.05 - f.d) / 1.15 : -1;
+          if (!(u > 0 && u < 1)) { f.el.style.opacity = '0'; return; }
+          var fx = (f.x + f.sw * u) * W + Math.sin(u * 6 + f.ph) * 0.06 * fs, fy = lerp(-0.15, 1.15, u) * H;
+          f.el.style.opacity = (Math.min(1, u * 6, (1 - u) * 6) * 0.95).toFixed(4);
+          f.el.style.transform = 'translate(' + fx.toFixed(1) + 'px,' + fy.toFixed(1) + 'px)';
+        });
+        if (t >= timing.fadeStart) { var q = outQ(t, timing); op = 1 - easeInCubic(q); y = easeInCubic(q) * 0.15 * fs; b = q * 0.05 * fs; }
+        if (t >= timing.fadeEnd) op = 0;
+        el.style.filter = b > 0.05 ? 'blur(' + b.toFixed(2) + 'px)' : '';
+        return { transform: y ? 'translateY(' + y.toFixed(2) + 'px)' : 'none', opacity: op };
+      },
+    },
   };
 
   var NAMES = Object.keys(MOTIONS);
@@ -1989,6 +2571,7 @@
     fill.style.gridArea = '1 / 1';
     el.style.filter = '';
     el.style.transformOrigin = '';
+    el.style.paddingLeft = ''; // ท่าที่มีไอคอนหน้าข้อความ (หมุด/ติ๊กถูก/ไลฟ์) เว้นซ้ายเอง
     el.__units = el.__shineUnits = el.__lines = el.__shine = null;
     el.style.fontFamily = '"' + opts.fontFamily + '", sans-serif';
     el.style.fontWeight = String(opts.weight || 700);
