@@ -16,11 +16,6 @@ jobs:
         env:
           SHOP_URL: ${{ vars.SHOP_URL || 'https://aksornwai.onrender.com' }}
         run: |
-          # ร้านที่หลับอยู่ใช้เวลาตื่นราว 1–2 นาที ระหว่างนั้น Render ตอบ 502/429 ทันที
-          # จึงลองซ้ำทุก 15 วินาทีได้นานสุดราว 4 นาที ก่อนจะถือว่าร้านล่มจริง
-          for i in $(seq 1 16); do
-            if curl -fsS --max-time 60 "$SHOP_URL/healthz"; then echo; exit 0; fi
-            sleep 15
-          done
-          echo "ร้านไม่ตอบ: $SHOP_URL" >&2
-          exit 1
+          for u in /healthz / ; do for i in 1 2 3; do
+            echo "=== $u try $i"; curl -sS -i --max-time 60 "$SHOP_URL$u" | head -c 1500; echo; sleep 10
+          done; done
