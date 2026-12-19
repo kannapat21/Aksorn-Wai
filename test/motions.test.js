@@ -17,7 +17,8 @@ const TT = globalThis.TTMotion;
 const NEW = ['typewriter', 'rise', 'zoom', 'jump', 'highlight', 'glitch', 'gold', 'flip', 'karaoke', 'lower', 'impact', 'bubble',
   'blur', 'wave', 'stamp', 'split', 'rainbow', 'liquid', 'sticker', 'scramble', 'hearts', 'retro',
   'slide', 'fadeup', 'underline', 'swing', 'strike', 'spotlight', 'confetti', 'reveal', 'echo', 'jelly', 'comic',
-  'tracking', 'lyric', 'linewipe', 'dissolve', 'maskrise', 'aperture', 'frame', 'quote', 'film', 'sidebar', 'glow'];
+  'tracking', 'lyric', 'linewipe', 'dissolve', 'maskrise', 'aperture', 'frame', 'quote', 'film', 'sidebar', 'glow',
+  'pixel', 'creepy', 'news', 'steam', 'trip', 'brush', 'eq', 'burst', 'check', 'dash', 'hud', 'slot', 'shadow', 'spin', 'inkfill', 'live', 'snow'];
 const products = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'products.json'), 'utf8'));
 
 let browser = null;
